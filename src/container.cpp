@@ -5,21 +5,29 @@ namespace {
 struct Control final : Visitor {
     Container& ocf;
     Set ids;
-    bool obfuscated=false, encrypted_data=false;
+    bool obfuscated=false, encrypted_data=false, rootfiles=false;
     u32 groups=0;
     View root;
     Control(Context c,Container& data,View name) : Visitor(c,"application/xml",true),ocf(data),root(name) {}
     void open(QName name,Attrs a) override {
         if (depth==1) {
             if (!name.is(ns_container,root)) syntax("Expected the OCF "+quote(root)+" root element.");
-            if (root=="container" && a.get("version")!="1.0") syntax("Expected container version 1.0.");
+            if (root=="container") {
+                unprefixed(a,root,"version");
+                if (a.get("version")!="1.0") syntax("Expected container version 1.0.");
+            }
             return;
         }
         if (root=="container") {
             if (depth==2) {
-                if (name.is(ns_container,"rootfiles")) {
+                rootfiles=name.is(ns_container,"rootfiles");
+                if (rootfiles) {
                     if (++groups!=1) syntax("Only one rootfiles element is permitted.");
                 } else if (!name.is(ns_container,"links")) syntax("Unexpected child of container.");
+            }
+            if (depth>3 || (depth==3 && !name.is(ns_container,rootfiles ? "rootfile" : "link"))) {
+                syntax("Unexpected child of the container structure.");
+                return;
             }
             if (depth==3 && name.is(ns_container,"link") && a.get("rel")=="mapping") {
                 if (!ocf.mapping.empty() || a.get("media-type")!=xhtml)
@@ -29,6 +37,7 @@ struct Control final : Visitor {
                 else err("RSC-006","Rendition mapping must be local.",pos());
             }
             if (depth==3 && name.is(ns_container,"rootfile")) {
+                unprefixed(a,"rootfile","full-path","media-type");
                 bool selection=false;
                 for (auto pair=a.data;*pair;pair+=2) {
                     QName k(*pair);

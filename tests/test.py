@@ -61,6 +61,28 @@ class CliTest(unittest.TestCase):
                 self.check({k: v for k, v in d.items() if k != key}, code)
         self.check(pack(d).replace(b"application/epub+zip", b"application/epub+zIp"), "PKG-004")
 
+    def test_attribute_placement_in_control_documents(self):
+        for v3 in (False, True):
+            d = book(v3)
+            for element in ("package", "manifest", "item", "spine", "itemref", "dc:title"):
+                with self.subTest(epub3=v3, element=element):
+                    bad = changed(d, OPF, "<" + element, "<" + element + ' colspan="3"')
+                    issue = self.check(bad, "RSC-005")
+                    self.assertEqual(issue["locations"][0]["path"], OPF)
+            self.check(changed(d, CONTROL, '<rootfile ', '<rootfile linear="no" '), "RSC-005")
+            self.check(changed(d, CONTROL, "</rootfiles>", "<item/></rootfiles>"), "RSC-005")
+            self.check(changed(d, OPF, '<itemref ', '<itemref href="text/chapter.xhtml" '), "RSC-005")
+        self.check(changed(book(False), OPF, '<itemref ', '<itemref properties="page-spread-left" '), "RSC-005")
+        self.check(changed(book(), OPF, '<itemref ', '<itemref properties="page-spread-left" '))
+        self.check(changed(book(), OPF, '<item ', '<item required-namespace="urn:test" '), "RSC-005")
+        self.check(changed(book(), OPF, '<dc:title>', '<dc:title dir="ltr" xml:lang="en">'))
+
+    def test_document_summary_limits(self):
+        large = "x" * 8193
+        for markup in (f'<base href="{large}"/>', f'<meta name="viewport" content="{large}"/>'):
+            self.check(changed(book(), CHAPTER, "</head>", markup + "</head>"), "LINT-001")
+        self.check(changed(book(False), "EPUB/toc.ncx", 'content="example"', f'content="{large}"'), "LINT-001")
+
     def test_metadata_and_spine(self):
         edits = [
             ('version="3.0"', 'version="4.0"', "OPF-001"),

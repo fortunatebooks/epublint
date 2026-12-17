@@ -80,6 +80,10 @@ struct PackageReader final : Visitor {
             unknown_version=true;
         }
         book.v3=v3=ver!="2.0";
+        if (!unknown_version) {
+            if (v3) unprefixed(a,"package","version","unique-identifier","id","dir","prefix");
+            else unprefixed(a,"package","version","unique-identifier","id");
+        }
         unique=trim(a.get("unique-identifier"));
         if (unique.empty()) err("OPF-048","The package needs a unique-identifier.",pos());
         if (v3) prefixes_in(a.get("prefix"));
@@ -96,14 +100,16 @@ struct PackageReader final : Visitor {
             if (v3 && *a.data) syntax("The metadata element does not take attributes.");
             phase=1;
         } else if (section=="manifest") {
+            unprefixed(a,"manifest","id");
             if (++manifest!=1 || phase!=1) syntax("The manifest must follow metadata.");
             phase=2;
         } else if (section=="spine") {
             if (++spine!=1 || phase!=2) syntax("The spine must follow the manifest.");
             phase=3;
+            if (v3) unprefixed(a,"spine","toc","id","page-progression-direction","page-map");
+            else unprefixed(a,"spine","toc","id","page-map");
             book.toc=trim(a.get("toc"));
             if (!v3 && book.toc.empty()) syntax("EPUB 2 requires a spine toc attribute.");
-            if (!v3 && a.contains("page-progression-direction")) syntax("Page progression direction requires EPUB 3.");
             if (a.contains("page-map")) {page_map=a.get("page-map");syntax("Non-standard page-map attribute.");}
             if (a.contains("page-progression-direction") &&
                 !one_of(a.get("page-progression-direction"),"ltr","rtl","default"))
@@ -116,6 +122,7 @@ struct PackageReader final : Visitor {
                 else syntax("Bindings require EPUB 3.");
             }
             if (section=="collection") {
+                unprefixed(a,"collection","dir","id","role");
                 auto role=required(a,"role");
                 if (one_of(role,"index-group","manifest")) syntax("This collection must be nested in a parent collection.");
                 budget.charge(role.size());
@@ -127,6 +134,8 @@ struct PackageReader final : Visitor {
         at=pos(); id=trim(a.get("id")); value.clear(); property.clear(); refines.clear(); scheme.clear();
         if (n.uri==ns_dc) {
             element=n.local;
+            if (v3 && !one_of(n.local,"identifier","language")) unprefixed(a,n.local,"id","dir");
+            else unprefixed(a,n.local,"id");
             if (v3 && !id.empty()) facts.kinds.emplace(id,element);
             if (v3 && n.local=="date" && ++dates>1) syntax("Use at most one dc:date in EPUB 3.");
             if (auto role=a.get("role",ns_opf); !v3 && role.data() && !marc_role(role))
@@ -146,6 +155,7 @@ struct PackageReader final : Visitor {
         if (!n.is(ns_opf,"meta")) {syntax("Unexpected metadata child.");return;}
         element="meta";
         if (a.contains("property") && v3) {
+            unprefixed(a,"meta","id","dir","property","refines","scheme");
             property=required(a,"property");
             if (!id.empty()) facts.kinds.emplace(id,property);
             if (auto code=a.get("scheme");code.data()) {
@@ -167,8 +177,9 @@ struct PackageReader final : Visitor {
                 }
             }
         } else {
+            unprefixed(a,"meta","id","name","content","scheme");
             required(a,"name");
-            if (!a.contains("content") || a.contains("value")) syntax("Expected a content attribute on meta.");
+            if (!a.contains("content")) syntax("Expected a content attribute on meta.");
         }
     }
     void metadata_value() {
@@ -221,6 +232,8 @@ struct PackageReader final : Visitor {
     }
     void item(Attrs a) {
         if (book.items.size()>=max_entries) limit("Too many manifest items.");
+        if (v3) unprefixed(a,"item","id","href","media-type","properties","fallback","media-overlay");
+        else unprefixed(a,"item","id","href","media-type","fallback","fallback-style","required-namespace","required-modules");
         auto key=trim(required(a,"id")), href=required(a,"href"), type=required(a,"media-type");
         if (!media_syntax(type)) syntax("Invalid media-type.");
         if (!v3 && type=="text/html") warn("OPF-035","Use application/xhtml+xml for XHTML.",pos());
@@ -233,13 +246,9 @@ struct PackageReader final : Visitor {
         resource.id=key; resource.path=std::move(target.path); resource.type=lowercase(type);
         resource.remote=!target.local(); resource.pos=pos();
         has_ncx|=type==ncx;
-        if (auto style=a.get("fallback-style");style.data()) {
-            if (v3) syntax("fallback-style is an EPUB 2 attribute.");
-            else fallback_styles.emplace_back(style,pos());
-        }
+        if (auto style=a.get("fallback-style");!v3 && style.data()) fallback_styles.emplace_back(style,pos());
         resource.fallback=trim(a.get("fallback"));
         resource.overlay=trim(a.get("media-overlay"));
-        if (!v3 && (a.contains("properties") || a.contains("media-overlay"))) syntax("EPUB 3 attribute in EPUB 2 manifest.");
         words(a.get("properties"),[&](View token){
             for (auto [keyword,bit]:properties) {
                 if (keyword!=token) continue;
@@ -271,6 +280,8 @@ struct PackageReader final : Visitor {
         book.items.push_back(std::move(resource));
     }
     void itemref(Attrs a) {
+        if (v3) unprefixed(a,"itemref","idref","id","linear","properties");
+        else unprefixed(a,"itemref","idref","id","linear");
         auto key=trim(required(a,"idref"));
         if (!ncname(key)) syntax("Invalid spine idref.");
         auto linear=a.get("linear");
@@ -302,6 +313,8 @@ struct PackageReader final : Visitor {
         book.spine.push_back({std::string(key),pos(),linear!="no",fixed});
     }
     void link(Attrs a,bool guide) {
+        if (guide) unprefixed(a,"reference","href","type","title");
+        else unprefixed(a,"link","href","hreflang","id","media-type","properties","refines","rel");
         auto href=required(a,"href");
         auto target=resolve(*this,pos(),path,href,v3);
         if (target.scheme==Scheme::data) err("RSC-029","Package links cannot use data URLs.",pos());

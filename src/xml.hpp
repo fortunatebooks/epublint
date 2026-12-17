@@ -57,6 +57,16 @@ struct Visitor : Context {
 #endif
     }
     void syntax(View message) const {err("RSC-005",message,pos());}
+    // Core elements have small fixed sets of unqualified attributes. Prefixed
+    // attributes (e.g. xml:lang and rendition selectors) are handled separately.
+    template<class... Keys>
+    void unprefixed(Attrs a, View element, Keys... allowed) const {
+        for (auto item=a.data; *item; item+=2) {
+            QName key(*item);
+            if (key.uri.empty() && !one_of(key.local,allowed...))
+                syntax("Unexpected attribute "+quote(key.local)+" on "+quote(element)+".");
+        }
+    }
     View required(Attrs a, View key, View ns = {}) const {
         auto v=a.get(key,ns);
         if (trim(v).empty()) syntax("Expected a non-empty "+quote(key)+" attribute.");
