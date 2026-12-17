@@ -1,0 +1,128 @@
+#include "xml.hpp"
+#include <cstring>
+
+namespace lint {
+namespace {
+View nullable(const char* p) {return p ? View(p) : View();}
+struct Callbacks {
+    Visitor& doc;
+    std::exception_ptr pending;
+    bool abort = false;
+    size_t entities = 0;
+    // No C++ exception may unwind through Expat. Finish consuming the entry for CRC.
+    template<class F> static void invoke(void* opaque, F fn) noexcept {
+        auto& state=*static_cast<Callbacks*>(opaque);
+        if (state.abort) return;
+        try { fn(state.doc); }
+        catch (...) {
+            state.pending=std::current_exception();
+            state.abort=true;
+            XML_StopParser(state.doc.parser,XML_FALSE);
+        }
+    }
+    static void XMLCALL start(void* p,const char* element,const char** attrs) {
+        invoke(p,[&](Visitor& doc){
+            if (++doc.depth>256) limit("XML nesting exceeds 256 elements.");
+            for (auto a=attrs;*a;a+=2)
+                if (a-attrs>=512) limit("XML element has more than 256 attributes.");
+            doc.open(QName(element),{attrs});
+        });
+    }
+    static void XMLCALL end(void* p,const char* element) {
+        invoke(p,[&](Visitor& doc){doc.close(QName(element)); --doc.depth;});
+    }
+    static void XMLCALL chars(void* p,const char* s,int n) {
+        invoke(p,[&](Visitor& doc){doc.text(View(s,size_t(n)));});
+    }
+    static void XMLCALL declaration(void* p,const char* version,const char* encoding,int) {
+        invoke(p,[&](Visitor& doc){
+            if (version && View(version)!="1.0") doc.err("HTM-001","Only XML 1.0 is supported.",doc.pos());
+            if (!encoding || ieq(encoding,"utf-8")) return;
+            if (ieq(encoding,"utf-16") || ieq(encoding,"utf-16be") || ieq(encoding,"utf-16le")) {
+                if (doc.v3 && doc.media==xhtml) doc.err("HTM-058","XHTML must be encoded as UTF-8.",doc.pos());
+                else doc.warn("RSC-027","Use UTF-8 for XML resources.",doc.pos());
+            } else doc.err("RSC-028","Unexpected XML encoding "+quote(encoding)+".",doc.pos());
+        });
+    }
+    static void XMLCALL doctype(void* p,const char*,const char* system,const char* pub,int) {
+        invoke(p,[&](Visitor& d){
+            auto id=nullable(pub), uri=nullable(system);
+            if (!d.v3) {
+                if (d.media==xhtml && id!="-//W3C//DTD XHTML 1.1//EN")
+                    d.err("HTM-004","EPUB 2 XHTML requires the XHTML 1.1 document type when specified.",d.pos());
+                return;
+            }
+            if (!system && !pub) return;
+            if (d.media==xhtml && (one_of(id,"-//W3C//DTD XHTML 1.0 Strict//EN","-//W3C//DTD XHTML 1.1//EN",
+                "-//W3C//DTD XHTML 1.0 Transitional//EN") || uri=="about:legacy-compat")) {
+                d.warn("HTM-009","The legacy XHTML document type can be removed.",d.pos());
+                return;
+            }
+            if (id=="-//W3C//DTD MathML 3.0//EN" && uri=="http://www.w3.org/Math/DTD/mathml3/mathml3.dtd" &&
+                one_of(d.media,"application/mathml+xml",svg,xhtml)) return;
+            if (d.media==ncx && id=="-//NISO//DTD ncx 2005-1//EN" &&
+                uri=="http://www.daisy.org/z3986/2005/ncx-2005-1.dtd") return;
+            if (d.media==svg && id=="-//W3C//DTD SVG 1.1//EN" &&
+                uri=="http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd") return;
+            d.err("OPF-073","This external document type is not allowed for this resource.",d.pos());
+        });
+    }
+    static void XMLCALL entity(void* p,const char*,int parameter,const char* value,int length,
+                               const char*,const char* system,const char*,const char*) {
+        invoke(p,[&](Visitor& d){
+            if (system || parameter || !value)
+                throw Stop{"HTM-003","External and parameter entities are disabled.",std::string(d.path)};
+            if (++static_cast<Callbacks*>(p)->entities>128 || length>1024 ||
+                View(value,size_t(length)).find_first_of("&<")!=View::npos)
+                limit("Complex entity expansion is disabled.");
+        });
+    }
+    static void XMLCALL skipped(void* p,const char*,int) {
+        invoke(p,[](Visitor& d){
+            if (d.v3) d.err("HTM-011","Undeclared XML entity.",d.pos());
+        });
+    }
+    static void XMLCALL prefix(void* p,const char* prefix_name,const char* uri) {
+        invoke(p,[&](Visitor& d){
+            if (nullable(prefix_name)=="epub" && nullable(uri)!=ns_epub)
+                d.warn("HTM-010","The epub prefix is bound to an unexpected namespace.",d.pos());
+        });
+    }
+};
+} // namespace
+Xml::~Xml() {if (parser_) XML_ParserFree(parser_);}
+bool Xml::parse(Archive& archive,const Entry& entry,Visitor& doc,std::optional<View> loaded) {
+    if (entry.size>64*MiB) limit("XML document exceeds 64 MiB.");
+    if (!parser_) parser_=XML_ParserCreateNS(nullptr,'\x1f');
+    else if (!XML_ParserReset(parser_,nullptr)) throw std::bad_alloc();
+    if (!parser_) throw std::bad_alloc();
+    doc.parser=parser_;
+    Callbacks callbacks{doc,{}};
+    XML_SetUserData(parser_,&callbacks);
+    XML_SetElementHandler(parser_,Callbacks::start,Callbacks::end);
+    XML_SetCharacterDataHandler(parser_,Callbacks::chars);
+    XML_SetXmlDeclHandler(parser_,Callbacks::declaration);
+    XML_SetStartDoctypeDeclHandler(parser_,Callbacks::doctype);
+    XML_SetEntityDeclHandler(parser_,Callbacks::entity);
+    XML_SetSkippedEntityHandler(parser_,Callbacks::skipped);
+    XML_SetStartNamespaceDeclHandler(parser_,Callbacks::prefix);
+    XML_SetParamEntityParsing(parser_,XML_PARAM_ENTITY_PARSING_NEVER);
+    size_t left=entry.size;
+    auto feed=[&](View block) {
+        if (callbacks.abort) return;
+        left-=block.size();
+        auto status=XML_Parse(parser_,block.data(),int(block.size()),left==0);
+        if (callbacks.pending) std::rethrow_exception(callbacks.pending);
+        if (status!=XML_STATUS_OK) {
+            auto code=XML_GetErrorCode(parser_);
+            if (code==XML_ERROR_NO_MEMORY) throw std::bad_alloc();
+            auto reason=XML_ErrorString(code);
+            doc.fatal("RSC-016",reason ? reason : "Malformed XML document.",doc.pos());
+            callbacks.abort=true;
+        }
+    };
+    archive.consume(entry,feed,loaded);
+    if (!callbacks.abort) doc.finish();
+    return !callbacks.abort;
+}
+} // namespace lint

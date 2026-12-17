@@ -1,0 +1,48 @@
+#pragma once
+#include "common.hpp"
+#include <cstdio>
+#include <functional>
+
+struct libdeflate_decompressor;
+namespace lint {
+class Input {
+    std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr,&std::fclose};
+    View data_;
+    u64 length_ = 0;
+public:
+    explicit Input(const char* path);
+    explicit Input(View data) : data_(data), length_(data.size()) {}
+    u64 size() const { return length_; }
+    // Valid until scratch is reused. For memory input this directly borrows the caller's bytes.
+    View read(u64 offset, size_t length, std::string& scratch);
+};
+struct Entry {
+    std::string path;
+    u64 local = 0, start = 0;
+    u32 size = 0, packed = 0, crc = 0;
+    uint16_t flags = 0, method = 0;
+    bool directory() const { return path.ends_with('/'); }
+};
+class Archive {
+    Input& file_;
+    Log& log_;
+    Map<u32> index_;
+    std::vector<Entry> entries_;
+    std::string compressed_, plain_, header_;
+    libdeflate_decompressor* decoder_ = nullptr;
+    void directory();
+    void locals();
+public:
+    Archive(Input& file, Log& log);
+    ~Archive();
+    Archive(const Archive&) = delete;
+    Archive& operator=(const Archive&) = delete;
+    const std::vector<Entry>& entries() const { return entries_; }
+    const Entry* find(View path) const;
+    // Each callback consumes immutable bytes before the next read reuses storage.
+    using Consumer = std::function<void(View)>;
+    View packed(const Entry& e);
+    void consume(const Entry& e, const Consumer& sink, std::optional<View> loaded = {});
+    std::string read_text(const Entry& e, size_t bound);
+};
+} // namespace lint

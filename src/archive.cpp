@@ -1,0 +1,294 @@
+#include "archive.hpp"
+#include <libdeflate.h>
+#include <utf8proc.h>
+#include <zlib.h>
+#include <cstring>
+#include <filesystem>
+#include <numeric>
+
+namespace lint {
+namespace {
+constexpr u32 u16(View s, size_t i) {
+    return static_cast<unsigned char>(s[i]) | (u32(static_cast<unsigned char>(s[i+1])) << 8);
+}
+constexpr u32 le32(View s, size_t i) { return u16(s,i) | (u16(s,i+2) << 16); }
+constexpr u64 le64(View s, size_t i) { return le32(s,i) | (u64(le32(s,i+4)) << 32); }
+[[noreturn]] void bad(const char* reason, View path = {}) {
+    throw Stop{"PKG-004",reason,std::string(path)};
+}
+void bounds(u64 offset, u64 length, u64 total) {
+    if (offset > total || length > total-offset) bad("ZIP record extends beyond its enclosing region.");
+}
+
+// Expand only those ZIP64 fields whose original slots contain the sentinel.
+void extended(View extra, u64& size, u64& compressed, u64& offset, u32& disk) {
+    while (extra.size() >= 4) {
+        u32 id = u16(extra,0), n = u16(extra,2);
+        extra.remove_prefix(4);
+        bounds(0,n,extra.size());
+        if (id == 1) {
+            auto data = extra.substr(0,n);
+            for (auto* field : {&size,&compressed,&offset}) {
+                if (*field != UINT32_MAX) continue;
+                bounds(0,8,data.size());
+                *field = le64(data,0);
+                data.remove_prefix(8);
+            }
+            if (disk == UINT16_MAX) {
+                bounds(0,4,data.size());
+                disk = le32(data,0);
+            }
+            return;
+        }
+        extra.remove_prefix(n);
+    }
+    if (size == UINT32_MAX || compressed == UINT32_MAX || offset == UINT32_MAX || disk == UINT16_MAX)
+        bad("Missing ZIP64 extra field.");
+}
+
+std::string folded(View path) {
+    if (std::all_of(path.begin(),path.end(),[](unsigned char c){return c<128;}))
+        return lowercase(path);
+    utf8proc_uint8_t* value = nullptr;
+    auto n = utf8proc_map(reinterpret_cast<const utf8proc_uint8_t*>(path.data()),path.size(),&value,
+        utf8proc_option_t(UTF8PROC_STABLE | UTF8PROC_COMPOSE | UTF8PROC_CASEFOLD));
+    std::unique_ptr<void,decltype(&std::free)> storage(value,&std::free);
+    if (n < 0) throw Stop{"PKG-027","Invalid UTF-8 file name."};
+    return std::string(reinterpret_cast<const char*>(value),size_t(n));
+}
+void check_path(Context c) {
+    auto path = c.path;
+    if (path.empty() || path.front() == '/' || path.find('\0') != View::npos ||
+        path.find('\\') != View::npos || path.find("//") != View::npos)
+        throw Stop{"PKG-009","Unsafe or empty archive path.",std::string(path)};
+    if (!utf8(path)) throw Stop{"PKG-027","Invalid UTF-8 archive path."};
+    if (path.size() > max_token) limit("Archive path is too long.");
+    if (path.find(' ') != View::npos) c.warn("PKG-010","Spaces in file names can cause compatibility problems.");
+    for (View rest = path; !rest.empty();) {
+        auto cut = rest.find('/');
+        auto part = rest.substr(0,cut);
+        if (part == "." || part == "..") throw Stop{"PKG-009","Path traversal in archive name.",std::string(path)};
+        if (part.size()>255) c.err("PKG-009","File name exceeds 255 UTF-8 bytes.");
+        if (part.ends_with('.')) c.err("PKG-011","File names cannot end in a period.");
+        if (part.find_first_of("\"*:<>?|") != View::npos ||
+            std::any_of(part.begin(),part.end(),[](unsigned char ch){return ch<32 || ch==127;}))
+            c.err("PKG-009","Disallowed character in file name.");
+        if (cut == View::npos) break;
+        rest.remove_prefix(cut+1);
+    }
+}
+constexpr size_t slab = 64 * KiB;
+constexpr size_t direct = 512 * KiB;
+} // namespace
+
+Input::Input(const char* path) {
+    if (!path || !*path || !utf8(path)) throw Stop{"LINT-002","Expected a UTF-8 file path."};
+    auto file = std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t*>(path)));
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(file,ec)) throw Stop{"LINT-002","Input is not a readable regular file."};
+#ifdef _WIN32
+    file_.reset(_wfopen(file.c_str(),L"rb"));
+#else
+    file_.reset(std::fopen(path,"rb"));
+#endif
+    if (!file_) throw Stop{"LINT-002","Could not open the input file."};
+    length_ = std::filesystem::file_size(file,ec);
+    if (ec) throw Stop{"LINT-002","Could not determine input size."};
+}
+View Input::read(u64 offset, size_t length, std::string& scratch) {
+    bounds(offset,length,length_);
+    if (!file_) return data_.substr(size_t(offset),length);
+    if (!length) return {};
+#ifdef _WIN32
+    if (_fseeki64(file_.get(),static_cast<__int64>(offset),SEEK_SET))
+#else
+    if (fseeko(file_.get(),static_cast<off_t>(offset),SEEK_SET))
+#endif
+        throw Stop{"LINT-002","Cannot seek in the input file."};
+    scratch.resize(length);
+    if (std::fread(scratch.data(),1,length,file_.get()) != length)
+        throw Stop{"LINT-002","Short read. The input may have changed during validation."};
+    return scratch;
+}
+
+Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
+    directory();
+    locals();
+}
+Archive::~Archive() { if (decoder_) libdeflate_free_decompressor(decoder_); }
+
+void Archive::directory() {
+    if (file_.size() < 22) throw Stop{"PKG-003","File is too short to contain a ZIP directory."};
+    if (file_.size() > 4ULL*1024*MiB) limit("Container exceeds 4 GiB.");
+    size_t n = size_t(std::min<u64>(65535+22,file_.size()));
+    View tail = file_.read(file_.size()-n,n,header_);
+    size_t p = n-22;
+    for (;;) {
+        if (le32(tail,p)==0x06054b50 && u16(tail,p+20)==n-p-22) break;
+        if (!p--) bad("Missing end of ZIP directory.");
+    }
+    u64 end = file_.size()-n+p;
+    if (u16(tail,p+4) || u16(tail,p+6) || u16(tail,p+8)!=u16(tail,p+10))
+        bad("Split ZIP archives are not supported.");
+    u64 count = u16(tail,p+10), length = le32(tail,p+12), offset = le32(tail,p+16);
+    if (count == UINT16_MAX || length == UINT32_MAX || offset == UINT32_MAX) {
+        if (end<20) bad("Missing ZIP64 locator.");
+        auto locator = file_.read(end-20,20,header_);
+        if (le32(locator,0)!=0x07064b50 || le32(locator,4) || le32(locator,16)!=1)
+            bad("Invalid ZIP64 locator.");
+        u64 at = le64(locator,8);
+        bounds(at,56,end-20);
+        auto z = file_.read(at,56,header_);
+        if (le32(z,0)!=0x06064b50 || le64(z,4)<44 || le64(z,4)!=end-20-at-12 ||
+            le32(z,16) || le32(z,20) || le64(z,24)!=le64(z,32)) bad("Invalid ZIP64 directory.");
+        count=le64(z,32); length=le64(z,40); offset=le64(z,48); end=at;
+    }
+    if (count>max_entries || length>16*MiB) limit("ZIP directory exceeds validation limits.");
+    bounds(offset,length,end);
+    if (count > length/46) bad("Inconsistent entry count.");
+    entries_.reserve(size_t(count));
+    index_.reserve(size_t(count));
+    Set paths;
+    paths.reserve(size_t(count));
+    std::string buffer;
+    auto dir = file_.read(offset,size_t(length),buffer);
+    u64 total = 0;
+    for (u32 i=0; i<count; ++i) {
+        if (dir.size()<46 || le32(dir,0)!=0x02014b50) bad("Invalid ZIP directory entry.");
+        u32 names = u16(dir,28), extras = u16(dir,30), comments = u16(dir,32);
+        bounds(46,names+extras+comments,dir.size());
+        auto path = dir.substr(46,names);
+        check_path({log_,path});
+        if (!index_.emplace(path,i).second)
+            throw Stop{"OPF-060","Duplicate archive entry.",std::string(path)};
+        if (!paths.insert(folded(path)).second)
+            Context{log_,path}.err("OPF-060","File names collide after normalization and case folding.");
+        u64 size=le32(dir,24), compressed=le32(dir,20), at=le32(dir,42);
+        u32 disk=u16(dir,34);
+        extended(dir.substr(46+names,extras),size,compressed,at,disk);
+        if (disk) bad("Multi-disk ZIP entry.",path);
+        if (size>256*MiB || compressed>257*MiB || (total+=size)>2048ULL*MiB)
+            limit("Expanded ZIP exceeds the per-entry or total byte budget.");
+        bounds(at,30+compressed,offset);
+        u32 flags=u16(dir,8), method=u16(dir,10);
+        if (flags & (1u|32u|64u|8192u)) throw Stop{"PKG-015","Encrypted or patched ZIP entry.",std::string(path)};
+        if (method!=0 && method!=8) throw Stop{"PKG-015","Only Store and Deflate are permitted.",std::string(path)};
+        if (method==0 && compressed!=size) bad("Stored file has inconsistent sizes.",path);
+        if (path.ends_with('/') && size) bad("Directory contains file data.",path);
+        entries_.push_back({std::string(path),at,offset,u32(size),u32(compressed),le32(dir,16),
+                            uint16_t(flags),uint16_t(method)});
+        dir.remove_prefix(46+names+extras+comments);
+    }
+    if (!dir.empty()) bad("Trailing data in ZIP directory.");
+}
+void Archive::locals() {
+    std::vector<u32> order(entries_.size());
+    std::iota(order.begin(),order.end(),0u);
+    std::sort(order.begin(),order.end(),[&](u32 a,u32 b){return entries_[a].local<entries_[b].local;});
+    auto mime = find("mimetype");
+    if (!mime || mime->local != 0)
+        Context{log_,"mimetype"}.err("PKG-006","The first local ZIP entry must be mimetype.");
+    for (size_t j=0;j<order.size();++j) {
+        auto& e = entries_[order[j]];
+        u64 end = j+1<order.size() ? entries_[order[j+1]].local : e.start;
+        bounds(e.local,30,end);
+        auto head = file_.read(e.local,30,header_);
+        if (le32(head,0)!=0x04034b50 || u16(head,6)!=e.flags || u16(head,8)!=e.method)
+            bad("Local and central ZIP headers disagree.",e.path);
+        u32 ver = u16(head,4), names = u16(head,26), extra = u16(head,28), crc = le32(head,14);
+        u64 packedSize=le32(head,18), expanded=le32(head,22);
+        bool zip64 = packedSize==UINT32_MAX || expanded==UINT32_MAX;
+        if (ver!=10 && ver!=20 && ver!=45)
+            Context{log_,e.path}.err("PKG-004","Invalid version needed to extract this ZIP entry.");
+        e.start = e.local+30+names+extra;
+        bounds(e.start,e.packed,end);
+        auto fields = file_.read(e.local+30,names+extra,header_);
+        if (fields.substr(0,names) != e.path) bad("Entry names differ between ZIP headers.",e.path);
+        u64 unused=0; u32 disk=0;
+        extended(fields.substr(names),expanded,packedSize,unused,disk);
+        if (e.flags & 8u) {
+            u64 descriptor = e.start+e.packed;
+            size_t bytes = zip64 ? 20 : 12;
+            bounds(descriptor,bytes,end);
+            auto d = file_.read(descriptor,size_t(std::min<u64>(bytes+4,end-descriptor)),header_);
+            if (d.size()>=bytes+4 && le32(d,0)==0x08074b50) d.remove_prefix(4);
+            crc=le32(d,0);
+            packedSize=zip64 ? le64(d,4) : le32(d,4);
+            expanded=zip64 ? le64(d,12) : le32(d,8);
+        }
+        if (crc!=e.crc || expanded!=e.size || packedSize!=e.packed)
+            bad("Inconsistent ZIP entry size or CRC.",e.path);
+        if (&e==mime) {
+            Context context{log_,e.path};
+            if (extra) context.err("PKG-005","mimetype must have no extra field in its local header.");
+            if (e.method || e.size!=mimetype.size() || read_text(e,64)!=mimetype)
+                context.err("PKG-007","Store exactly application/epub+zip without compression or whitespace.");
+        }
+    }
+}
+const Entry* Archive::find(View path) const {
+    auto it = index_.find(path);
+    return it==index_.end() ? nullptr : &entries_[it->second];
+}
+View Archive::packed(const Entry& e) {
+    return file_.read(e.start,e.packed,compressed_);
+}
+void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded) {
+    u32 produced = 0, crc = 0;
+    auto send = [&](View part) {
+        if (part.size()>e.size-produced) bad("Resource exceeds its declared size.",e.path);
+        produced += u32(part.size());
+        crc = libdeflate_crc32(crc,part.data(),part.size());
+        sink(part);
+    };
+    if (e.size<=direct && e.packed<=direct+KiB) {
+        auto bytes = loaded ? *loaded : packed(e);
+        if (!e.method) send(bytes);
+        else {
+            if (!decoder_) decoder_ = libdeflate_alloc_decompressor();
+            if (!decoder_) throw std::bad_alloc();
+            plain_.resize(e.size);
+            size_t used=0, out=0;
+            if (libdeflate_deflate_decompress_ex(decoder_,bytes.data(),bytes.size(),plain_.data(),
+                e.size,&used,&out)!=LIBDEFLATE_SUCCESS || used!=bytes.size() || out!=e.size)
+                bad("Damaged Deflate stream.",e.path);
+            send(plain_);
+        }
+    } else if (!e.method) {
+        for (size_t i=0;i<e.size;i+=slab) {
+            auto n=std::min<size_t>(slab,e.size-i);
+            send(loaded ? loaded->substr(i,n) : file_.read(e.start+i,n,compressed_));
+        }
+    } else {
+        z_stream z{};
+        if (inflateInit2(&z,-MAX_WBITS)!=Z_OK) throw std::bad_alloc();
+        struct End { z_stream* z; ~End(){ inflateEnd(z); } } end{&z};
+        plain_.resize(slab);
+        size_t read = 0;
+        for (;;) {
+            if (z.avail_in==0 && read<e.packed) {
+                auto n=std::min<size_t>(slab,e.packed-read);
+                auto block = loaded ? loaded->substr(read,n) : file_.read(e.start+read,n,compressed_);
+                z.next_in=reinterpret_cast<Bytef*>(const_cast<char*>(block.data()));
+                z.avail_in=uInt(n);
+                read+=n;
+            }
+            z.next_out=reinterpret_cast<Bytef*>(plain_.data());
+            z.avail_out=uInt(slab);
+            int result=inflate(&z,Z_NO_FLUSH);
+            if (result!=Z_OK && result!=Z_STREAM_END) bad("Damaged Deflate stream.",e.path);
+            if (z.avail_out!=slab) send(View(plain_).substr(0,slab-z.avail_out));
+            if (result==Z_STREAM_END) break;
+        }
+        if (z.total_in!=e.packed) bad("Trailing bytes after Deflate stream.",e.path);
+    }
+    if (produced!=e.size || crc!=e.crc) bad("ZIP size or CRC check failed.",e.path);
+}
+std::string Archive::read_text(const Entry& e, size_t bound) {
+    if (e.size>bound) limit("Control document exceeds the validation budget.");
+    std::string result;
+    result.reserve(e.size);
+    consume(e,[&](View part){result.append(part);});
+    return result;
+}
+} // namespace lint
