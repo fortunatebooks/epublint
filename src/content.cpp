@@ -1,0 +1,409 @@
+#include "book.hpp"
+#include "rules.hpp"
+#include <cmath>
+
+namespace lint {
+namespace {
+using rules::Tag;
+using enum Tag;
+struct Frame {
+    Tag tag = Other;
+    u32 flags=0, ancestors=0, children=0;
+    Role links=Role::link;
+    bool text=false, label=false, list=false, fallback=false, picture=false;
+};
+bool has_text(View s) {
+    return std::any_of(s.begin(),s.end(),[](char c){return !space(c);});
+}
+bool positive_length(View value) {
+    if (value.empty()) return false;
+    bool nonzero=false, dot=false;
+    for (char c:value) {
+        if (c=='.' && !dot) {dot=true;continue;}
+        if (!digit(c)) return false;
+        nonzero|=c!='0';
+    }
+    return nonzero;
+}
+std::optional<double> clock_value(View value) {
+    auto s=trim(value);
+    if (s.starts_with("npt=")) s.remove_prefix(4);
+    double scale=1, seconds=0;
+    if (s.ends_with("ms")) {scale=0.001;s.remove_suffix(2);}
+    else if (s.ends_with("min")) {scale=60;s.remove_suffix(3);}
+    else if (s.ends_with("h")) {scale=3600;s.remove_suffix(1);}
+    else if (s.ends_with("s")) s.remove_suffix(1);
+    for (int field=0;field<3;++field) {
+        auto n=s.find(':');
+        auto part=s.substr(0,n);
+        if (part.empty()) return {};
+        double number=0, fraction=0;
+        for (char c:part) {
+            if (c=='.' && !fraction && n==View::npos) fraction=0.1;
+            else if (!digit(c)) return {};
+            else if (fraction) {number+=(c-'0')*fraction; fraction*=0.1;}
+            else number=number*10+(c-'0');
+        }
+        if (!std::isfinite(number) || (field && number>=60)) return {};
+        seconds=seconds*60+number;
+        if (n==View::npos) return seconds*scale;
+        s.remove_prefix(n+1);
+    }
+    return {};
+}
+struct DocumentReader final : Visitor {
+    Summary& doc;
+    const bool navigation;
+    std::array<Frame,257> frames;
+    u32 sequence=0, heads=0, bodies=0, titles=0, maps=0, points=0, styles=0;
+    Pos style_at;
+    std::string style;
+
+
+    DocumentReader(const Item& item,bool epub3,Summary& result)
+        : Visitor({result,item.path},item.type,epub3),doc(result),navigation((item.properties&Property::Nav)!=0) {}
+
+    void id(View key) {
+        if (key.empty() || std::any_of(key.begin(),key.end(),space) ||
+            ((!v3 || media!=xhtml) && !ncname(key)))
+            syntax("Invalid identifier "+quote(key)+".");
+        doc.cost.charge(key.size());
+        if (!doc.ids.emplace(key,sequence).second) syntax("Duplicate ID "+quote(key)+".");
+    }
+    void ref(View url,Role role,View type={},bool fallback=false) {
+        if (!url.data()) return;
+        if (trim(url).empty() && role!=Role::link) syntax("Empty resource reference.");
+        doc.ref(url,pos(),role,type,fallback);
+    }
+    void srcset(View candidates,Role role,View type={}) {
+        while (!(candidates=trim(candidates)).empty()) {
+            auto end=candidates.find_first_of(" \t\r\n");
+            auto url=candidates.substr(0,end);
+            candidates.remove_prefix(url.size());
+            bool comma=url.ends_with(',');
+            while (url.ends_with(',')) url.remove_suffix(1);
+            if (!url.empty()) ref(url,role,type);
+            if (!comma) {
+                auto sep=candidates.find(',');
+                if (sep==View::npos) break;
+                candidates.remove_prefix(sep+1);
+            }
+        }
+    }
+    void start_style() {
+        if (styles) {syntax("Nested style element.");return;}
+        styles=u32(depth); style.clear(); style_at=pos();
+    }
+    void attributes(Attrs a,Frame& f) {
+        View lang,xml_lang;
+        for (auto pair=a.data;*pair;pair+=2) {
+            QName key(*pair);
+            auto k=key.local;
+            View v=pair[1];
+            if (k=="id" && (key.uri.empty() || key.uri==ns_xml)) id(v);
+            else if (k=="lang") {
+                if (key.uri==ns_xml) xml_lang=v;
+                else if (key.uri.empty()) lang=v;
+            } else if (k=="style" && key.uri.empty()) check_css(doc,path,v,pos(),true);
+            else if (k=="base" && key.uri==ns_xml && depth==1) doc.base=v;
+            else if (k=="type" && key.uri==ns_epub) {
+                if (!v3) syntax("epub:type is an EPUB 3 attribute.");
+                if (has(v,"pagebreak")) doc.page_break=true;
+                if (has(v,"dictionary")) doc.dictionary=true;
+                if (has(v,"region-based") && f.tag!=Nav) err("HTM-052","Region-based navigation requires a nav element.",pos());
+            } else if (key.uri.empty() && k.starts_with("on") && k.size()>2) doc.features|=Property::Script;
+            else if (key.uri.empty() && k.starts_with("data-") &&
+                    (k.size()==5 || std::any_of(k.begin(),k.end(),[](char ch){return ch>='A' && ch<='Z';})))
+                err("HTM-061","Invalid custom data attribute.",pos());
+            else if (!v3 && key.uri.empty() && (k=="role" || k.starts_with("aria-") || k.starts_with("data-")))
+                syntax("Attribute "+quote(k)+" is not part of EPUB 2 XHTML.");
+            else if (v3 && k=="role" && v=="doc-endnote") warn("RSC-017","The doc-endnote role is deprecated.",pos());
+            else if (k=="ph" && key.uri=="http://www.w3.org/2001/10/synthesis" && trim(v).empty())
+                err("HTM-007","Pronunciation must not be empty.",pos());
+        }
+        if (lang.data() && xml_lang.data() && !ieq(lang,xml_lang)) syntax("lang and xml:lang must agree.");
+        if ((!lang.empty() && !language(lang)) || (!xml_lang.empty() && !language(xml_lang)))
+            syntax("Malformed language tag.");
+    }
+    void structure(Frame& parent,Frame& f,QName n) {
+        auto tag=f.tag;
+        auto p=parent.tag;
+        if ((f.flags&rules::Legacy && v3) || (f.flags&rules::Modern && !v3) || !f.flags)
+            syntax("Unexpected XHTML element "+quote(n.local)+".");
+        if (p==Html) {
+            if (tag==Head) { if (++heads>1 || bodies) syntax("The head must precede the body."); }
+            else if (tag==Body) {if (++bodies>1 || !heads) syntax("Expected one body after the head.");}
+            else syntax("Only head and body are allowed inside html.");
+        } else if (p==Head) {
+            if (tag==Title && ++titles>1) syntax("Duplicate title.");
+            if (tag!=Title && tag!=Meta && tag!=Link && tag!=Base && tag!=Script && tag!=Style &&
+                !one_of(n.local,"noscript","template")) syntax("Unexpected child of head.");
+        } else if (tag==Head || tag==Body || (tag==Html && depth!=1) || tag==Title)
+            syntax("Misplaced document structure element.");
+        if ((parent.flags&rules::Empty) || ((parent.flags&rules::PhrasingOnly) && (f.flags&rules::Block)))
+            syntax("Element "+quote(n.local)+" is not allowed inside this parent.");
+        if ((p==Ul || p==Ol) && tag!=Li && tag!=Script && n.local!="template")
+            syntax("A list must contain list items.");
+        if (tag==Li && p!=Ol && p!=Ul && parent.tag!=Other) syntax("List item outside a list.");
+        if (p==Tr && tag!=Cell && tag!=Script) syntax("Expected a table cell.");
+        if (p==Rows && tag!=Tr && tag!=Script) syntax("Expected a table row.");
+        if (tag==Cell && p!=Tr) syntax("Cell outside a table row.");
+        if (tag==Tr && p!=Table && p!=Rows) syntax("Row outside a table.");
+        if (p==Table && tag!=Tr && tag!=Rows && !one_of(n.local,"caption","colgroup","col","script","template"))
+            syntax("Unexpected child of table.");
+        if ((f.ancestors&rules::Anchor) && (tag==A || (f.flags&rules::Interactive && tag!=Label)))
+            syntax("An anchor cannot contain another interactive element.");
+        if ((f.ancestors&rules::Dfn) && (f.flags&rules::Dfn)) syntax("Nested definition.");
+        if ((f.ancestors&rules::Button) && (f.flags&rules::Interactive)) syntax("Interactive descendant of button.");
+        if ((f.ancestors&rules::Form) && tag==Form) syntax("Nested form.");
+        if (!v3 && (p==Body || p==Blockquote) && !(f.flags&rules::Block) &&
+            !one_of(n.local,"script","del","ins")) syntax("EPUB 2 requires a block-level child here.");
+    }
+    void navigation_structure(Frame& parent,Frame& f,Attrs a) {
+        if (f.tag==Nav) {
+            auto types=a.get("type",ns_epub);
+            if (has(types,"toc")) {++doc.toc; f.links=Role::nav;}
+            else if (has(types,"page-list")) {++doc.page_lists;f.links=Role::page;}
+            else if (has(types,"landmarks")) {++doc.landmarks;f.links=Role::landmark;}
+            else if (navigation && types.empty()) syntax("Navigation sections need an epub:type.");
+        }
+        if (!navigation || f.links==Role::link) return;
+        if (parent.tag==Nav) {
+            if (f.tag==Ol) {
+                if (parent.list) syntax("Repeated navigation list.");
+                parent.list=true;
+            } else if (!(f.flags&rules::Heading) || parent.children!=1)
+                syntax("A navigation section accepts a heading and an ordered list.");
+        } else if (parent.tag==Li) {
+            if (parent.children==1 && (f.tag==Span || f.tag==A)) parent.label=true;
+            else if (parent.children==2 && f.tag==Ol) parent.list=true;
+            else syntax("Expected a navigation label followed by an optional nested list.");
+            if (f.tag==A && !a.contains("href")) syntax("Missing navigation destination.");
+            if (f.tag==Span) parent.fallback=true;
+        }
+    }
+    void html_element(QName n,Attrs a,Frame& parent,Frame& f) {
+        auto rule=rules::html.get(n.local);
+        f.tag=rule.tag; f.flags=rule.flags;
+        if (f.tag==Form) f.flags|=rules::Form;
+        structure(parent,f,n);
+        attributes(a,f);
+        navigation_structure(parent,f,a);
+        switch (f.tag) {
+        case A: case Area: {
+            auto href=a.get("href");
+            if (href.data()) {
+                if (trim(href).empty()) warn("HTM-045","Empty hyperlink.",pos());
+                if (href.size()>=11 && ieq(href.substr(0,11),"javascript:")) doc.features|=Property::Script;
+                else ref(href,f.links);
+            }
+            break;
+        }
+        case Img:
+            if (!a.contains("alt")) syntax("An img needs alt text. Use alt=\"\" for decoration.");
+            if (!a.contains("src") && !a.contains("srcset")) syntax("Missing image source.");
+            ref(a.get("src"),Role::image,{},parent.tag==Picture);
+            srcset(a.get("srcset"),Role::image);
+            f.text=!a.get("alt").empty();
+            break;
+        case Picture: f.picture=true;break;
+        case Link: {
+            auto rel=a.get("rel");
+            if (has(rel,"alternate") && has(rel,"stylesheet") && a.get("title").empty())
+                err("CSS-015","Give alternate stylesheets a title.",pos());
+            auto href=required(a,"href");
+            ref(href,has(rel,"stylesheet") ? Role::sheet : Role::other,a.get("type"));
+            break;
+        }
+        case Base: if (a.contains("href")) doc.base=a.get("href");break;
+        case Meta:
+            if (ieq(a.get("name"),"viewport") && !doc.viewports++) {
+                doc.viewport=a.get("content"); doc.viewport_pos=pos();
+            }
+            break;
+        case Script:
+            doc.features|=Property::Script;
+            ref(a.get("src"),Role::script,a.get("type"));break;
+        case Style: start_style(); break;
+        case Audio: case Video:
+            ref(a.get("src"),Role::media,a.get("type"));
+            ref(a.get("poster"),Role::poster);
+            break;
+        case Source:
+            ref(a.get("src"),Role::source,a.get("type"));
+            srcset(a.get("srcset"),Role::source,a.get("type"));
+            if (parent.tag!=Picture && parent.tag!=Audio && parent.tag!=Video) syntax("Unexpected source element.");
+            break;
+        case Object: ref(a.get("data"),Role::object,a.get("type"));break;
+        case Iframe: ref(a.get("src"),Role::frame);break;
+        case Input: ref(a.get("src"),Role::image);break;
+        case Track: ref(a.get("src"),Role::other); break;
+        case Form: doc.features|=Property::Script;break;
+        default:
+            if (n.local=="embed") ref(a.get("src"),Role::object,a.get("type"));
+            break;
+        }
+        if (a.contains("cite")) ref(a.get("cite"),Role::link);
+    }
+
+    void vector_element(QName n,Attrs a,Frame& f) {
+        f.tag=Svg;
+        if (media==xhtml) doc.features|=InlineSvg;
+        if (depth==1) doc.viewbox=!a.get("viewBox").empty() ||
+            (positive_length(a.get("width")) && positive_length(a.get("height")));
+        if (n.local=="style") {f.tag=Style;start_style();}
+        if (n.local=="script") doc.features|=Property::Script;
+        auto href=a.get("href"), xlink=a.get("href",ns_xlink);
+        Role role=n.local=="a" ? Role::link : n.local=="use" ? Role::use :
+                  n.local=="script" ? Role::script : n.local=="image" ? Role::image :
+                  n.local=="font-face-uri" ? Role::font : Role::other;
+        ref(href,role);
+        if (xlink!=href) ref(xlink,role);
+        for (auto key:{"fill","stroke","filter","clip-path","mask","marker-start","marker-end"}) {
+            auto v=trim(a.get(key));
+            if (!v.starts_with("url(")) continue;
+            auto close=v.find(')');
+            if (close==View::npos) {syntax("Unterminated SVG URL.");continue;}
+            auto url=trim(v.substr(4,close-4));
+            if (url.size()>=2 && (url[0]=='\'' || url[0]=='"') && url[0]==url.back()) url=url.substr(1,url.size()-2);
+            ref(url,Role::other);
+        }
+    }
+    void ncx_element(View tag,Attrs a,Frame& parent,Frame& f) {
+        if (depth==1) {
+            f.tag=Ncx;
+            if (a.get("version")!="2005-1") syntax("Invalid NCX version.");
+        } else if (tag=="navMap") {
+            f.tag=NavMap;
+            if (++maps!=1 || parent.tag!=Ncx) syntax("Expected a single NCX navMap.");
+        } else if (tag=="navPoint") {
+            f.tag=NavPoint; ++points;
+            if (parent.tag!=NavPoint && parent.tag!=NavMap) syntax("Misplaced NCX navigation point.");
+            required(a,"id");
+        } else if (tag=="navLabel") {f.tag=NavLabel;parent.label=true;}
+        else if (tag=="text") f.tag=Text;
+        else if (tag=="pageTarget") {
+            if (!one_of(a.get("type"),"front","normal","special")) syntax("Invalid NCX page type.");
+        } else if (tag=="content") {
+            f.tag=Tag::Content;parent.list=true;
+            ref(required(a,"src"),Role::ncx_link);
+        } else if (tag=="meta" && a.get("name")=="dtb:uid") {
+            auto uid=required(a,"content");
+            if (trim(uid)!=uid) warn("NCX-004","Whitespace around NCX identifier.",pos());
+            doc.ncx_uid=trim(uid);
+        }
+    }
+    void overlay(View tag,Attrs a,Frame& parent,Frame& f) {
+        if (tag=="smil") {
+            f.tag=Smil;
+            if (a.get("version")!="3.0") syntax("Expected SMIL 3.0.");
+        } else if (tag=="body") {f.tag=Body; ++bodies;}
+        else if (tag=="par") f.tag=Par;
+        else if (tag=="seq") f.tag=Seq;
+        else if (tag=="text") {
+            if (parent.tag!=Par || parent.label) syntax("Expected a single text element in par.");
+            f.tag=Text; parent.label=true;
+            ref(required(a,"src"),Role::overlay_text);
+        } else if (tag=="audio") {
+            if (parent.tag!=Par || parent.list || !parent.label) syntax("An audio element follows text inside par.");
+            parent.list=true; f.tag=Audio;
+            ref(required(a,"src"),Role::overlay_audio);
+            auto begin=clock_value(a.contains("clipBegin") ? a.get("clipBegin") : "0"sv);
+            auto end=clock_value(a.get("clipEnd"));
+            if (!begin || (a.contains("clipEnd") && !end)) syntax("Invalid SMIL clock value.");
+            if (begin && end) {
+                if (*begin>*end) err("MED-008","Audio clip ends before it begins.",pos());
+                else if (*begin==*end) warn("MED-009","Zero-length audio clip.",pos());
+            }
+        } else if (!one_of(tag,"head","metadata","meta")) syntax("Unexpected SMIL element.");
+        ref(a.get("textref",ns_epub),Role::overlay_text);
+    }
+    void open(QName n,Attrs a) override {
+        ++sequence;
+        auto& parent=frames[depth-1];
+        auto& f=frames[depth];
+        f={};
+        f.links=parent.links;
+        f.ancestors=parent.ancestors|parent.flags;
+        ++parent.children;
+        if (depth==1) {
+            if ((media==xhtml && !n.is(ns_html,"html")) || (media==svg && !n.is(ns_svg,"svg")) ||
+                (media==smil && !n.is(ns_smil,"smil")) || (media==ncx && !n.is(ns_ncx,"ncx")))
+                syntax("Wrong root element or namespace for "+quote(media)+".");
+            if (media==xhtml && !v3 && a.contains("lang")) syntax("Use xml:lang in EPUB 2 XHTML.");
+        }
+        if (n.uri==ns_html) {html_element(n,a,parent,f);return;}
+        attributes(a,f);
+        if (n.uri==ns_svg) vector_element(n,a,f);
+        else if (n.uri==ns_math) {
+            f.tag=Math;
+            if (one_of(media,xhtml,svg)) doc.features|=Property::Math;
+            if (n.local=="math") ref(a.get("altimg"),Role::image);
+            ref(a.get("href"),Role::link);
+        } else if (media==ncx && n.uri==ns_ncx) ncx_element(n.local,a,parent,f);
+        else if (media==smil && n.uri==ns_smil) overlay(n.local,a,parent,f);
+        else if (n.is(ns_epub,"switch")) {
+            f.tag=Switch; doc.features|=Property::Switch;
+            if (v3) warn("RSC-017","The epub:switch construct is deprecated.",pos());
+        } else if (media=="application/vnd.epub.search-key-map+xml") {
+            if (n.local=="search-key-group" || n.local=="match") ref(a.get("href"),Role::search);
+            else if (n.local!="search-key-map") syntax("Unexpected search key map element.");
+        } else if (n.uri.empty() && content_type(media)) syntax("Element without an XML namespace.");
+        else f.tag=Foreign;
+    }
+    void text(View s) override {
+        if (!depth) return;
+        auto& frame=frames[depth];
+        if (styles) {
+            if (style.size()+s.size()>4*MiB) limit("Embedded CSS exceeds 4 MiB.");
+            style+=s;
+            return;
+        }
+        // Most text nodes are prose. Only test the first non-blank run for a
+        // content constraint or an accessible label, and never copy prose.
+        if (frame.text) return;
+        auto t=frame.tag;
+        bool block_only=t==Html || t==Head || t==Ol || t==Ul || t==Tr || t==Table || t==Rows ||
+            (frame.flags&rules::Empty) || (!v3 && (t==Body || t==Blockquote));
+        if (!block_only && !navigation && t!=Text && t!=Title && t!=Object) return;
+        if (!has_text(s)) return;
+        frame.text=true;
+        if (block_only) syntax("Text is not permitted directly in this element.");
+    }
+    void close(QName) override {
+        auto& f=frames[depth];
+        auto& parent=frames[depth-1];
+        if (styles==depth) {check_css(doc,path,style,style_at);styles=0;}
+        if (navigation && f.links!=Role::link) {
+            if (f.tag==Nav && !f.list) syntax("Missing navigation list.");
+            if (f.tag==Ol && !f.children) syntax("Empty navigation list.");
+            if (f.tag==Li && (!f.label || (f.fallback && !f.list))) syntax("Incomplete navigation item.");
+            if ((f.tag==A || (f.tag==Span && parent.tag==Li) || (f.flags&rules::Heading)) && !f.text)
+                syntax("Empty navigation label.");
+        }
+        if (!v3 && (f.tag==Blockquote || f.tag==Body) && !f.children)
+            syntax("Expected block content.");
+        if (f.tag==NavPoint && (!f.label || !f.list)) syntax("An NCX point needs a label and destination.");
+        if (f.tag==Text && media==ncx && !f.text) err("NCX-006","Empty NCX text label.",pos());
+        if (f.tag==Par && !f.label) syntax("Missing text reference in SMIL par.");
+        if (f.text && navigation) parent.text=true;
+    }
+    void finish() override {
+        if (media==xhtml) {
+            if (!heads || !bodies) syntax("XHTML requires head and body.");
+            if (!titles) {
+                if (v3) warn("RSC-017","Add a title to the document head.");
+                else syntax("Missing EPUB 2 document title.");
+            }
+            if (navigation && (doc.toc!=1 || doc.page_lists>1 || doc.landmarks>1))
+                syntax("A navigation document needs one toc and at most one page-list and landmarks section.");
+        } else if (media==ncx && (!maps || !points)) syntax("Missing NCX navMap or navigation point.");
+        else if (media==smil && !bodies) syntax("Missing SMIL body.");
+    }
+};
+} // namespace
+void read_content(Archive& arc,Xml& xml,const Item& item,bool v3,Summary& doc,std::optional<View> loaded) {
+    DocumentReader visitor(item,v3,doc);
+    doc.parsed=xml.parse(arc,*item.entry,visitor,loaded);
+}
+} // namespace lint
