@@ -26,6 +26,16 @@ def run(cmd, count):
     return p.stdout
 
 
+class LintFindings(Counter):
+    """Retain the uncapped verdict even when the JSON message list is a sample."""
+
+    def __init__(self, result):
+        super().__init__(f"{m['severity']}:{m['ID']}" for m in result["messages"])
+        checker = result["checker"]
+        self.truncated = checker.get("messagesTruncated", False)
+        self.rejected = bool(checker["nError"] or checker["nFatal"])
+
+
 def read_reports(cmd, paths, rust):
     reports = []
     for offset in range(0, len(paths), 16):
@@ -39,14 +49,15 @@ def read_reports(cmd, paths, rust):
         else:
             raw = run([cmd, "--json", "-", "--", *books], len(books))
             for line in raw.splitlines():
-                result = json.loads(line)
-                reports.append(Counter(f"{m['severity']}:{m['ID']}" for m in result["messages"]))
+                reports.append(LintFindings(json.loads(line)))
         if len(reports) != offset + len(books):
             raise RuntimeError("Number of returned reports does not match number of inputs")
     return reports
 
 
 def rejected(report):
+    if isinstance(report, LintFindings):
+        return report.rejected
     return any(key.startswith(("ERROR:", "FATAL:")) for key in report)
 
 
@@ -54,7 +65,7 @@ def compare(reference, actual):
     if len(reference) != len(actual):
         raise ValueError("Expected one reference row for each input in the same order")
     missed, extra = Counter(), Counter()
-    counts = dict(books=len(reference), reference_rejections=0, checker_rejections=0,
+    counts = dict(books=len(reference), truncated_reports=0, reference_rejections=0, checker_rejections=0,
                   false_positives=0, false_negatives=0, same_verdict=0, same_severity_and_id_set=0,
                   same_counts_by_severity_and_id=0)
     for ref, got in zip(reference, actual):
@@ -64,6 +75,9 @@ def compare(reference, actual):
         counts["false_positives"] += b and not a
         counts["false_negatives"] += a and not b
         counts["same_verdict"] += a == b
+        if getattr(got, "truncated", False) or getattr(ref, "truncated", False):
+            counts["truncated_reports"] += 1
+            continue  # Set and count comparisons require complete diagnostic lists.
         counts["same_severity_and_id_set"] += ref.keys() == got.keys()
         counts["same_counts_by_severity_and_id"] += ref == got
         missed.update(ref.keys() - got.keys())

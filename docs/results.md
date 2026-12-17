@@ -62,6 +62,17 @@ comes from `wait4` for each individual process. EPUBLint was faster on
 accepted. The tools have different coverage. The results apply to these
 versions, inputs and machine.
 
+## Consistency across validation modes
+
+Across the 732 public and 654 local inputs, **4,158 complete JSON report
+comparisons matched byte for byte**. For each book we used a batch CLI
+report as the reference and compared three library calls against it. The
+first validated bytes without a session. The second used bytes with an
+editing session carried over from the previous book. The third opened the
+same file in that session, exercising cache reuse. The check also verifies
+exit status against each report's totals. This tests consistency between
+modes. All modes share the same rule implementation.
+
 ## Repeated edits
 
 A synthetic book has 100 chapters of 60 paragraphs each, a navigation document
@@ -135,6 +146,8 @@ Its output records elapsed nanoseconds and diagnostic codes in input order.
 [compare.py](../tools/compare.py) needs that same order. Add
 `--require-verdict-match` to fail on a single disagreement. Leave it off for
 the IDPF sample comparison if you want to observe the known difference.
+Reports with truncated details contribute only to the verdict comparison.
+
 To compare with a local epubveri executable on macOS or Linux, run the
 [paired benchmark](../tools/benchmark.py) after preparing the lists.
 
@@ -146,4 +159,16 @@ python3 tools/benchmark.py --epublint build/epublint --epubveri epubveri \
 
 The optional `--require-win` gate checks median and p95 time and RSS on the
 full set and the same-verdict subset. The both-accepted subset is also
-reported. Keep lists, archives and individual reports outside version control.
+reported.
+
+To [check the library and CLI](../tools/check_modes.py) on all 732 public
+inputs, run the following commands. This driver loads one book's bytes at
+a time and checks the output of the same build in each mode.
+
+```sh
+cat "$work/checks.paths" "$work/idpf.paths" > "$work/all.paths"
+python3 tools/check_modes.py --epublint build/epublint \
+    --library build/libepublint.dylib --paths "$work/all.paths"
+```
+
+Keep lists, archives and individual reports outside version control.

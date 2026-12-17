@@ -1,0 +1,72 @@
+"""Regression tests for benchmark accounting and cross-mode comparisons."""
+from collections import Counter
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+from books import CHAPTER, book, changed, pack
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import benchmark
+import check_modes
+import compare
+
+cli = Path(sys.argv.pop(1)).resolve()
+library = Path(sys.argv.pop(1)).resolve()
+
+
+class ToolingTest(unittest.TestCase):
+    def test_verdict_and_diagnostics_are_distinct(self):
+        oracle, times = compare.parse_oracle([
+            "1\tERROR:RSC-005,ERROR:RSC-005\n", "2\tWARNING:RSC-017\n", "3\t\n"
+        ])
+        self.assertEqual(times, [1, 2, 3])
+        stats = compare.compare(oracle, [Counter(["ERROR:RSC-005"]), Counter(), Counter()])
+        self.assertEqual(stats["same_verdict"], 3)
+        self.assertEqual(stats["same_severity_and_id_set"], 2)
+        self.assertEqual(stats["same_counts_by_severity_and_id"], 1)
+        with self.assertRaises(ValueError):
+            compare.parse_oracle(["-1\tException\n"])
+
+    def test_sampled_reports(self):
+        sample = compare.LintFindings({
+            "checker": {"nFatal": 1, "nError": 1, "messagesTruncated": True},
+            "messages": [{"severity": "ERROR", "ID": "RSC-005"}],
+        })
+        stats = compare.compare([Counter(["ERROR:RSC-005"])], [sample])
+        self.assertEqual(stats["truncated_reports"], 1)
+        self.assertEqual(stats["same_verdict"], 1)
+        self.assertEqual(stats["same_severity_and_id_set"], 0)
+        self.assertEqual(stats["same_counts_by_severity_and_id"], 0)
+
+    def test_gate_on_each_metric(self):
+        rows = [{"epublint": [(2, 1, 0), (1, 2, 0), (20, 3, 0)],
+                 "epubveri": [(4, 4, 0)]}]
+        stats = benchmark.summarize(rows, [0])
+        self.assertEqual(stats["wall_ms"]["epublint"]["median"], 2)
+        self.assertEqual(stats["peak_rss_mib"]["epublint"]["median"], 2)
+        report = {"all": stats, "same_verdict": benchmark.summarize(rows, [0])}
+        self.assertEqual(benchmark.check_gate(report), [])
+        report["same_verdict"]["peak_rss_mib"]["epublint"]["p95"] = 4
+        self.assertEqual(len(benchmark.check_gate(report)), 1)
+        report["all"]["wall_ms"]["epublint"]["median"] = 5
+        self.assertEqual(len(benchmark.check_gate(report)), 2)
+
+    def test_batch_and_library(self):
+        with tempfile.TemporaryDirectory() as temp:
+            paths = []
+            for n, data in enumerate([book(), changed(book(), CHAPTER, 'id="start"', 'id="different"'),
+                                      book(False), book()]):
+                path = Path(temp) / f"draft {n}.epub"
+                path.write_bytes(pack(data))
+                paths.append(str(path))
+            stats = check_modes.compare_modes(cli, check_modes.Library(library), paths, jobs=1)
+            self.assertEqual(stats["reports_compared"], 12)
+            self.assertEqual(stats["repeated_books_with_hits"], 4)
+            reports = compare.read_reports(cli, paths, False)
+            self.assertEqual(list(map(compare.rejected, reports)), [False, True, False, False])
+
+
+if __name__ == "__main__":
+    unittest.main()

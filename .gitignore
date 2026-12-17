@@ -10,6 +10,10 @@
 *.profraw
 *.profdata
 *.jsonl
+*.paths
+*.tsv
+*.bench
+*.raw
 .env*
 .DS_Store
 __pycache__/

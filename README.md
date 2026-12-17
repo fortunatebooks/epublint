@@ -216,6 +216,8 @@ reports are never required to build the project.
 * [Paired CLI benchmark](tools/benchmark.py) runs both EPUBLint and an
   independently installed epubveri, measuring wall time and peak RSS for each
   child process on Linux or macOS.
+* [Mode comparison](tools/check_modes.py) checks complete CLI reports against
+  stateless and incremental library calls on the same inputs.
 * [Editor benchmark](tools/session_benchmark.py) alternates revisions of a
   synthetic 100-chapter book and checks the cached report against a fresh one.
 * [EPUBCheck harness](tools/Oracle.java) keeps a JVM alive across a corpus.
