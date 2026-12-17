@@ -64,11 +64,15 @@ struct PackageLink {
     Pos pos;
     bool guide, embedded;
 };
+struct CollectionLink {
+    std::string path,fragment;
+    Pos pos;
+};
 struct Collection {
     std::string role;
     Pos pos;
-    std::vector<std::string> links;
-    bool manifest=false;
+    std::vector<CollectionLink> links;
+    bool manifest=false,identifier=false;
 };
 struct Package {
     std::string path,uid,toc,active_class,playback_class;

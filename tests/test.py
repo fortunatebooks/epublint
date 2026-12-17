@@ -255,6 +255,40 @@ class CliTest(unittest.TestCase):
                       '<a href="#start"><div/></a>', '<figure><p/><figcaption>Fig</figcaption></figure>'):
             self.check(changed(book(), CHAPTER, '</body>', valid + '</body>'))
 
+    def test_semantic_markup(self):
+        self.check(changed(book(), CHAPTER, 'rel="stylesheet"', 'rel="StyleSheet"'))
+        mixed = changed(book(), CHAPTER, 'rel="stylesheet"', 'rel="StyleSheet"')
+        self.check(changed(mixed, CHAPTER, "../style.css", "gone.css"), "RSC-007")
+        self.check(changed(book(), CHAPTER, '<p ', '<p epub:type="madeup:value" '), "OPF-028")
+        typed = changed(book(), CHAPTER, '<p ', '<p epub:type="custom:value" ')
+        self.check(changed(typed, CHAPTER, '<html ', '<html epub:prefix="custom: https://example.org/" '))
+        self.check(changed(book(), CHAPTER, '<head>', '<head epub:prefix="custom: https://example.org/">'), "RSC-005")
+        self.check(changed(book(), CHAPTER, '<p ', '<p its-term="yes" '))
+        self.check(changed(book(), CHAPTER, '<p ', '<p xmlns:c="https://example.w3.org" c:flag="1" '), "HTM_054")
+        self.check(changed(book(), CHAPTER, '<p ', '<p xmlns:c="https://example.org/w3.org" c:flag="1" '))
+        self.check(changed(book(), CHAPTER, '</p>', '<my-note custom-flag="1">Text</my-note></p>'))
+        self.check(changed(book(), CHAPTER, '</p>', '<time>2024-02-29</time></p>'))
+        for value in ('2019-01-25 12:12:12-0500', '12:35', 'P2DT12H03M20S', '2019-W01', '02-28'):
+            self.check(changed(book(), CHAPTER, '</p>', f'<time datetime="{value}">Text</time></p>'))
+        for value in ('not a time', '12:68', '2023-02-29', '2026-12-12A10:42', 'PT2S3M'):
+            self.check(changed(book(), CHAPTER, '</p>', f'<time datetime="{value}">Text</time></p>'), "RSC-005")
+
+    def test_svg_foreign_content(self):
+        d = changed(book(), OPF, 'id="ch"', 'id="ch" properties="svg"')
+        body = '<body xmlns="http://www.w3.org/1999/xhtml"><p>Text</p></body>'
+        svg = '<svg xmlns="http://www.w3.org/2000/svg"><foreignObject>' + body + '</foreignObject></svg>'
+        self.check(changed(d, CHAPTER, '</body>', svg + '</body>'))
+        broken = svg.replace(body, body + body)
+        self.check(changed(d, CHAPTER, '</body>', broken + '</body>'), "RSC-005")
+
+    def test_collection_fragments(self):
+        markup = ('<collection role="preview"><collection role="manifest">'
+                  '<link href="text/chapter.xhtml"/></collection>'
+                  '<link href="text/chapter.xhtml#start"/></collection>')
+        preview = changed(book(), OPF, '</package>', markup + '</package>')
+        self.check(preview)
+        self.check(changed(preview, OPF, '#start', '#missing'), "RSC-012")
+
     def test_error_samples_over_multiple_documents(self):
         d = book()
         d[CHAPTER] = page('<p id="start"/>' * 1005)

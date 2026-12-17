@@ -119,7 +119,7 @@ struct PackageReader final : Visitor {
                 auto role=required(a,"role");
                 if (one_of(role,"index-group","manifest")) syntax("This collection must be nested in a parent collection.");
                 budget.charge(role.size());
-                book.collections.push_back({std::string(role),pos(),{},false});
+                book.collections.push_back({std::string(role),pos(),{},false,false});
             }
         } else syntax("Unexpected package element "+quote(section)+".");
     }
@@ -358,8 +358,8 @@ struct PackageReader final : Visitor {
                     auto target=resolve(*this,pos(),path,required(a,"href"));
                     if (collection.role=="preview" && target.fragment.starts_with("epubcfi("))
                         err("OPF-076","Preview links cannot use EPUB CFI fragments.",pos());
-                    budget.charge(target.path.size());
-                    collection.links.emplace_back(std::move(target.path));
+                    budget.charge(target.path.size()+target.fragment.size());
+                    collection.links.push_back({std::move(target.path),std::move(target.fragment),pos()});
                 } else if (n.is(ns_opf,"collection")) {
                     auto sub=required(a,"role");
                     if (sub=="manifest") collection.manifest=true;
@@ -376,7 +376,9 @@ struct PackageReader final : Visitor {
                 if (n.is(ns_opf,"reference")) link(a,true);
                 else syntax("Expected guide reference.");
             }
-        } else if (section=="collection" && !book.collections.empty() && book.collections.back().role=="index" &&
+        } else if (section=="collection" && !book.collections.empty() && depth==4 && n.is(ns_dc,"identifier"))
+            book.collections.back().identifier=true;
+        else if (section=="collection" && !book.collections.empty() && book.collections.back().role=="index" &&
                    n.is(ns_opf,"collection")) syntax("An index-group cannot contain more collections.");
         else if (one_of(section,"manifest","spine","metadata","guide"))
             syntax("Unexpected nested element in "+quote(section)+".");
@@ -418,14 +420,26 @@ void PackageReader::finish() {
         else if (book.source==book.uid) syntax("A preview must identify a different source publication.");
     }
     for (const auto& collection:book.collections) {
-        if (collection.role=="preview") {
-            if (!collection.manifest || collection.links.empty())
-                err("RSC-005","A preview needs a manifest collection and content links.",collection.pos);
-            for (const auto& href:collection.links) {
-                auto dest=book.find(href);
-                if (!dest || !content_type(dest->type)) err("OPF-075","Previews must reference content documents.",collection.pos);
+        auto kind=View(collection.role);
+        if (kind=="preview" && (!collection.manifest || collection.links.empty()))
+            err("RSC-005","A preview needs a manifest collection and content links.",collection.pos);
+        if (kind=="distributable-object" && (!collection.identifier || !collection.manifest))
+            err("RSC-005","A distributable object needs an identifier and a manifest.",collection.pos);
+        unsigned search_maps=0;
+        for (const auto& link:collection.links) {
+            auto dest=book.find(link.path);
+            if (kind=="preview" && (!dest || !content_type(dest->type)))
+                err("OPF-075","Previews must reference content documents.",link.pos);
+            if (kind=="index" && (!dest || dest->type!=xhtml))
+                err("OPF-071","An index collection must reference XHTML.",link.pos);
+            if (kind=="dictionary") {
+                if (!dest) err("OPF-081","Missing dictionary resource.",link.pos);
+                else if (dest->type=="application/vnd.epub.search-key-map+xml") ++search_maps;
+                else if (dest->type!=xhtml) err("OPF-084","Unexpected dictionary resource type.",link.pos);
             }
         }
+        if (kind=="dictionary" && search_maps!=1)
+            err(search_maps ? "OPF-082" : "OPF-083","A dictionary collection requires one search key map.",collection.pos);
     }
     if (covers>1) syntax("Only one cover-image is permitted.");
     if (!page_map.empty() && !book.identifier(page_map)) warn("OPF-063","The referenced page map is absent.");

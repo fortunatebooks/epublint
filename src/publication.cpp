@@ -303,6 +303,7 @@ void Publication::graph(Package& book) {
             auto target=resolve_ref(r);
             if (target.scheme==Scheme::invalid) continue;
             const auto role=r.role;
+            if (role==Role::metadata) continue;
             bool link=hyperlink(role);
             if (target.scheme==Scheme::data) {
                 View type=View(target.path).substr(5);
@@ -313,7 +314,6 @@ void Publication::graph(Package& book) {
             if (target.path==book.path && target.fragment.starts_with("epubcfi(")) continue;
             auto dest=book.find(target.path);
             if (!target.local()) {
-                if (role==Role::metadata) continue;
                 if (link) {
                     if (dest) c.err("RSC-006","A manifested hyperlink target must be local.",r.pos);
                     if (role==Role::nav || role==Role::page || role==Role::landmark)
@@ -408,11 +408,13 @@ void Publication::graph(Package& book) {
             pkg.err("MED_013","The designated overlay does not target this document.",item.pos);
     }
     for (const auto& collection:book.collections) {
-        if (!one_of(collection.role,"index","dictionary")) continue;
         bool has_dictionary=false;
-        for (const auto& path:collection.links) {
-            auto dest=book.find(path);
+        for (const auto& link:collection.links) {
+            auto dest=book.find(link.path);
             if (!dest || !dest->doc) continue;
+            if (!link.fragment.empty() && xml_type(dest->type) && !link.fragment.starts_with("epubcfi(") &&
+                !dest->doc->ids.contains(link.fragment))
+                pkg.err("RSC-012","Unknown collection fragment "+quote(link.fragment)+".",link.pos);
             has_dictionary|=dest->doc->dictionary;
             if (collection.role=="index" && (!dest->doc->index || !dest->doc->index_entries))
                 pkg.err("RSC-005","An index collection must point to index content.",collection.pos);

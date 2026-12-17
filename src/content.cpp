@@ -1,5 +1,6 @@
 #include "book.hpp"
 #include "attributes.hpp"
+#include "semantics.hpp"
 #include <cmath>
 
 namespace lint {
@@ -58,7 +59,9 @@ struct DocumentReader final : Visitor {
     std::array<Frame,257> frames;
     u32 sequence=0, heads=0, bodies=0, titles=0, maps=0, points=0, styles=0, keys=0;
     bool play_order_seen=false;
-    Set landmarks;
+    Set landmarks,prefixes;
+    std::string time_text;
+    size_t time_depth=0;
     // These references resolve within a single document and die with the reader.
     std::vector<std::pair<std::string,Pos>> local_targets;
     Pos style_at;
@@ -126,6 +129,10 @@ struct DocumentReader final : Visitor {
     }
     void attributes(Attrs a,Frame& f) {
         View lang,xml_lang;
+        if (depth==1 && v3) {
+            if (auto declarations=a.get("prefix",ns_epub);declarations.data())
+                declare_prefixes(*this,pos(),declarations,prefixes);
+        }
         for (auto pair=a.data;*pair;pair+=2) {
             QName key(*pair);
             auto k=key.local;
@@ -135,6 +142,18 @@ struct DocumentReader final : Visitor {
                 else if (v3 && k.starts_with("aria-")) aria(k.substr(5),v);
                 else if (v3 && k=="role" && !rules::roles.contains(v)) syntax("Unknown ARIA role "+quote(v)+".");
                 else if (k=="dir" && !one_of(v,"ltr","rtl") && (!v3 || v!="auto")) syntax("Invalid text direction.");
+            }
+            if (key.uri==ns_epub && v3) {
+                if (k=="prefix" && depth!=1) syntax("Declare epub:prefix on the document root.");
+                else if (!one_of(k,"type","prefix","textref","refines"))
+                    syntax("Unknown EPUB attribute "+quote(k)+".");
+            } else if ((f.flags&rules::Known) && !key.uri.empty() &&
+                      !one_of(key.uri,ns_xml,ns_epub,ns_xlink,"http://www.w3.org/2001/10/synthesis",
+                          "http://www.w3.org/2005/11/its","http://www.w3.org/2001/xml-events",
+                          "http://www.w3.org/1999/xhtml/vocab#","http://www.w3.org/2001/XMLSchema-instance")) {
+                if (!v3) syntax("Custom attributes are not allowed in EPUB 2 XHTML.");
+                else if (reserved_namespace(key.uri))
+                    err("HTM_054","This custom attribute uses a reserved namespace domain.",pos());
             }
             if (k=="id" && (key.uri.empty() || key.uri==ns_xml)) id(v);
             else if (!v3 && key.uri.empty() && one_of(k,"link","vlink","alink","bgcolor","text"))
@@ -146,12 +165,16 @@ struct DocumentReader final : Visitor {
             else if (k=="base" && key.uri==ns_xml && depth==1) doc.base=v;
             else if (k=="type" && key.uri==ns_epub) {
                 if (!v3) syntax("epub:type is an EPUB 3 attribute.");
-                if (has(v,"pagebreak")) doc.page_break=true;
-                if (has(v,"dictionary")) doc.dictionary=true;
-                if (has(v,"index")) doc.index=true;
-                if (has(v,"index-entry-list") || has(v,"index-entry")) doc.index_entries=true;
+                if (trim(v).empty()) syntax("Expected a nonempty semantic term in epub:type.");
+                words(v,[&](View term){
+                    if (term=="pagebreak") doc.page_break=true;
+                    else if (term=="dictionary") doc.dictionary=true;
+                    else if (term=="index") doc.index=true;
+                    else if (term=="index-entry-list" || term=="index-entry") doc.index_entries=true;
+                    else if (term=="region-based" && f.tag!=Nav) err("HTM-052","Region-based navigation requires a nav element.",pos());
+                    else if (term.find(':')!=View::npos) check_semantic_prefix(*this,pos(),term,prefixes);
+                });
                 if (f.tag==Title) syntax("epub:type is not allowed on title.");
-                if (has(v,"region-based") && f.tag!=Nav) err("HTM-052","Region-based navigation requires a nav element.",pos());
             } else if (key.uri.empty() && k=="itemscope") doc.microdata=true;
             else if (key.uri.empty() && k=="typeof") doc.rdfa=true;
             else if (key.uri.empty() && k.starts_with("on") && k.size()>2) doc.features|=Property::Script;
@@ -160,8 +183,15 @@ struct DocumentReader final : Visitor {
                 err("HTM-061","Invalid custom data attribute.",pos());
             else if (v3 && k=="role" && v=="doc-endnote") warn("RSC-017","The doc-endnote role is deprecated.",pos());
             else if (k=="ph" && key.uri=="http://www.w3.org/2001/10/synthesis" && trim(v).empty())
-                err("HTM-007","Pronunciation must not be empty.",pos());
+                warn("HTM-007","Pronunciation must not be empty.",pos());
         }
+        if (v3 && one_of(a.get("role"),"doc-pageheader","doc-pagefooter") &&
+            (f.tag==Section || a.contains("aria-label") || a.contains("aria-labelledby")))
+            syntax("Page headers and footers cannot name a section or carry an accessible name.");
+        if (v3 && a.contains("itemprop") && ((f.tag==A && !a.contains("href")) ||
+            (f.tag==Iframe && !a.contains("src")))) syntax("Microdata requires a resource URL here.");
+        if (v3 && f.tag==Table && a.contains("border") && !one_of(a.get("border"),"","1"))
+            syntax("The table border attribute must be empty or 1.");
         if (v3 && f.tag==Body && a.contains("role") && !one_of(a.get("role"),"application","document","none","presentation"))
             syntax("Invalid ARIA role on body.");
         if (v3 && (f.tag==Ol || f.tag==Ul) && a.get("role")=="directory") syntax("Obsolete directory role on list.");
@@ -186,8 +216,15 @@ struct DocumentReader final : Visitor {
             if (tag==Title && ++titles>1) syntax("Duplicate title.");
             if (tag!=Title && tag!=Meta && tag!=Link && tag!=Base && tag!=Script && tag!=Style &&
                 !one_of(n.local,"noscript","template")) syntax("Unexpected child of head.");
-        } else if (tag==Head || tag==Body || (tag==Html && depth!=1) || tag==Title)
+        } else if (p!=ForeignObject && p!=SvgTitle && p!=Svg && (tag==Head || tag==Body || (tag==Html && depth!=1) || tag==Title))
             syntax("Misplaced document structure element.");
+        if (p==ForeignObject) {
+            if (tag==Html || tag==Head || tag==Title || tag==Base)
+                syntax("An SVG foreignObject contains XHTML flow content or a single body.");
+            if (parent.label || (tag==Body && parent.children!=1))
+                syntax("An XHTML body must be the only child of foreignObject.");
+            if (tag==Body) parent.label=true;
+        }
         // Transparent elements such as links inherit a phrasing-only context.
         if (tag==A && (parent.flags&rules::PhrasingOnly || !v3)) f.flags|=rules::PhrasingOnly;
         if (tag==Style && p!=Head && p!=Foreign) syntax("Place XHTML style elements in the head.");
@@ -256,6 +293,7 @@ struct DocumentReader final : Visitor {
     void html_element(QName n,Attrs a,Frame& parent,Frame& f) {
         auto rule=rules::html.get(n.local);
         f.tag=rule.tag; f.flags=rule.flags;
+        if (v3 && !f.flags && custom_element(n.local)) {f.tag=Custom;f.flags=rules::Known;}
         if (f.tag==Form) f.flags|=rules::Form;
         structure(parent,f,n);
         attributes(a,f);
@@ -284,10 +322,13 @@ struct DocumentReader final : Visitor {
         case Picture: break;
         case Link: {
             auto rel=a.get("rel");
-            if (has(rel,"alternate") && has(rel,"stylesheet") && a.get("title").empty())
+            bool sheet=false,alternate=false;
+            words(rel,[&](View keyword){sheet|=ieq(keyword,"stylesheet");alternate|=ieq(keyword,"alternate");});
+            if (alternate && sheet && a.get("title").empty())
                 err("CSS-015","Give alternate stylesheets a title.",pos());
-            auto href=required(a,"href");
-            ref(href,has(rel,"stylesheet") ? Role::sheet : Role::metadata,a.get("type"));
+            if (sheet) ref(required(a,"href"),Role::sheet,a.get("type"));
+            else if (a.contains("href")) ref(a.get("href"),Role::metadata,a.get("type"));
+            else if (!a.contains("resource") && !a.contains("about")) syntax("Expected a link destination.");
             break;
         }
         case Base:
@@ -302,6 +343,14 @@ struct DocumentReader final : Visitor {
         case Meta:
             if (ieq(a.get("name"),"viewport") && !doc.viewports++) {
                 doc.viewport=a.get("content"); doc.viewport_pos=pos();
+            }
+            break;
+        case Time:
+            if (a.contains("datetime")) {
+                if (!html_datetime(a.get("datetime"))) syntax("Invalid datetime on time element.");
+            } else if (!time_depth) {
+                time_depth=depth;
+                time_text.clear();
             }
             break;
         case Script: {
@@ -341,7 +390,7 @@ struct DocumentReader final : Visitor {
     }
 
     void vector_element(QName n,Attrs a,Frame& f) {
-        f.tag=Svg;
+        f.tag=n.local=="foreignObject" ? ForeignObject : n.local=="title" ? SvgTitle : Svg;
         if (media==xhtml) doc.features|=InlineSvg;
         if (depth==1) doc.viewbox=!a.get("viewBox").empty() ||
             (positive_length(a.get("width")) && positive_length(a.get("height")));
@@ -439,7 +488,15 @@ struct DocumentReader final : Visitor {
         f.links=parent.links;
         f.ancestors=parent.ancestors|parent.flags;
         ++parent.children;
+        if (time_depth) syntax("A time element without datetime must contain only text.");
+        if (parent.tag==SvgTitle && n.uri!=ns_html) syntax("SVG title element children must be XHTML.");
+        if (parent.tag==ForeignObject && n.uri!=ns_html)
+            syntax("SVG foreignObject must contain XHTML.");
         if (depth==1) {
+            if (media==opf && (!n.is(ns_opf,"package") || !a.contains("unique-identifier"))) {
+                syntax("Expected a package document with an identifier.");
+                err("OPF-030","Missing package identifier.",pos());
+            }
             if ((media==xhtml && !n.is(ns_html,"html")) || (media==svg && !n.is(ns_svg,"svg")) ||
                 (media==smil && !n.is(ns_smil,"smil")) || (media==ncx && !n.is(ns_ncx,"ncx")))
                 syntax("Wrong root element or namespace for "+quote(media)+".");
@@ -477,6 +534,8 @@ struct DocumentReader final : Visitor {
     void text(View s) override {
         if (!depth) return;
         auto& frame=frames[depth];
+        if (time_depth && time_text.size()<=max_token)
+            time_text.append(s.substr(0,max_token+1-time_text.size()));
         if (styles) {
             if (style.size()+s.size()>4*MiB) limit("Embedded CSS exceeds 4 MiB.");
             style+=s;
@@ -496,6 +555,10 @@ struct DocumentReader final : Visitor {
     void close(QName) override {
         auto& f=frames[depth];
         auto& parent=frames[depth-1];
+        if (depth==time_depth) {
+            if (!html_datetime(trim(time_text))) syntax("Expected an HTML date or time.");
+            time_depth=0;
+        }
         if (styles==depth) {check_css(doc,path,style,style_at);styles=0;}
         if (navigation && f.links!=Role::link) {
             if (f.tag==Nav && !f.list) syntax("Missing navigation list.");

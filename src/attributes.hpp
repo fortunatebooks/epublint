@@ -57,7 +57,7 @@ inline constexpr Keywords<32> aria_boolean(
     "atomic busy disabled expanded grabbed hidden modal multiline multiselectable readonly required selected");
 
 inline constexpr Keywords<128> global3(
-    "about accesskey anchor autocapitalize autocorrect autofocus class contenteditable contextmenu "
+    "about accesskey anchor autocapitalize autocorrect autofocus class contenteditable "
     "datatype dir draggable enterkeyhint exportparts hidden id inert inputmode is itemid itemprop itemref "
     "itemscope itemtype lang nonce part popover prefix property rel resource rev role slot spellcheck "
     "style tabindex title translate typeof virtualkeyboardpolicy vocab writingsuggestions");
@@ -84,9 +84,13 @@ constexpr bool html_attribute(Tag t,View k,bool v3) {
                          t==Track || t==Input || t==Embed;
     if (k=="alt") return t==Area || t==Img || t==Input;
     if (k=="name") return t==Meta || t==Input || t==Map || t==Form || t==Object || t==Iframe ||
-                          t==Other || t==Details || (!v3 && t==A);
+                          t==Other || t==Details || t==A;
     if (k=="type" && (t==P || t==Span || t==Body || t==Html || t==Head)) return false;
     if (k=="accesskey" || k=="tabindex" || k=="rel" || k=="rev") return true;
+    if (v3 && (t==Custom || one_of(k,"its-locale-filter-list","its-locale-filter-type","its-term","its-term-info-ref",
+                                    "its-term-confidence","its-annotators-ref","its-translate","its-loc-note",
+                                    "its-loc-note-type","its-loc-note-ref","its-ta-ident-ref","its-ta-class-ref",
+                                    "its-ta-confidence","its-ta-source","its-ta-ident","its-within-text"))) return true;
     if (v3 && (k.starts_with("aria-") || k.starts_with("data-") || k.starts_with("on") ||
                global3.contains(k))) return true;
     return specific.contains(k);

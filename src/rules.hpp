@@ -12,7 +12,7 @@ enum class Tag : unsigned char {
     Other, Html, Head, Body, Title, Style, Meta, Link, Base, Script, Nav, Ol, Ul, Li, A, Span,
     Img, Picture, Source, Audio, Video, Track, Object, Iframe, Blockquote, P, Br, Table, Tr,
     Cell, Rows, Area, Input, Form, Label, Figure, Caption, Dl, Dt, Dd, Svg, Math, Foreign,
-    Ncx, NavMap, NavPoint, NavLabel, Text, Content, Smil, Par, Seq, Switch, Map, Search, Details, DetailsSummary, Embed, Menu, Div
+    Ncx, NavMap, NavPoint, NavLabel, Text, Content, Smil, Par, Seq, Switch, Map, Search, Details, DetailsSummary, Embed, Menu, Div, Section, Time, Custom, ForeignObject, SvgTitle
 };
 struct Rule { View name; Tag tag{}; u32 flags=0; };
 constexpr u32 hash(View s) {
@@ -49,7 +49,8 @@ struct Vocabulary {
         add("map",Map); add("button",Other,Button|Interactive|Modern); add("dfn",Other,Dfn|PhrasingOnly);
         add("h1 h2 h3 h4 h5 h6",Other,Heading|Block|PhrasingOnly);
         add("div",Div,Block); add("address noscript",Other,Block); add("pre",Other,Block|PhrasingOnly);
-        add("article aside dialog fieldset footer header hgroup main section search",Other,Block|Modern);
+        add("article aside dialog fieldset footer header hgroup main search",Other,Block|Modern);
+        add("time",Time,Modern|PhrasingOnly); add("section",Section,Block|Modern);
         add("menu",Menu,Block|Modern); add("details",Details,Block|Modern); add("summary",DetailsSummary,Modern);
         add("hr",Other,Block|Empty);
         add("abbr b bdo cite code em i kbd q samp small strong sub sup var",Other,PhrasingOnly);
@@ -57,7 +58,7 @@ struct Vocabulary {
         add("legend optgroup option select textarea",Other,Modern);
         add("col param",Other,Empty);
         add("acronym big rb rbc rtc tt",Other,Legacy);
-        add("bdi canvas data datalist mark meter output progress slot template time",Other,Modern);
+        add("bdi canvas data datalist mark meter output progress slot template",Other,Modern);
         add("embed",Embed,Empty|Modern); add("wbr",Other,Empty|Modern);
     }
     constexpr Rule get(View name) const {
