@@ -1,0 +1,92 @@
+"""Compare error verdicts and diagnostic categories without publishing any book data."""
+from collections import Counter
+import argparse
+import json
+import subprocess
+import sys
+
+from benchmark import binary, input_paths
+
+
+def parse_oracle(source):
+    reports, times = [], []
+    for row in source:
+        nanos, raw = row.rstrip("\r\n").split("\t")
+        if int(nanos) < 0:
+            raise ValueError("EPUBCheck failed while checking a book")
+        times.append(int(nanos))
+        reports.append(Counter(raw.split(",")) if raw else Counter())
+    return reports, times
+
+
+def run(cmd, count):
+    p = subprocess.run(cmd, capture_output=True, timeout=300)
+    if p.returncode not in (0, 1):
+        raise RuntimeError(f"Checker failed with status {p.returncode} on batch of {count}")
+    return p.stdout
+
+
+def read_reports(cmd, paths, rust):
+    reports = []
+    for offset in range(0, len(paths), 16):
+        books = paths[offset:offset + 16]
+        if rust:
+            args = [arg for book in books for arg in ("-i", book)]
+            raw = run([cmd, "--format", "json", *args], len(books))
+            for result in json.loads(raw)["inputs"]:
+                reports.append(Counter(f"{m['severity'].upper()}:{m['code']}" for m in result["items"]
+                                       if m["severity"] in ("error", "fatal", "warning")))
+        else:
+            raw = run([cmd, "--json", "-", "--", *books], len(books))
+            for line in raw.splitlines():
+                result = json.loads(line)
+                reports.append(Counter(f"{m['severity']}:{m['ID']}" for m in result["messages"]))
+        if len(reports) != offset + len(books):
+            raise RuntimeError("Number of returned reports does not match number of inputs")
+    return reports
+
+
+def rejected(report):
+    return any(key.startswith(("ERROR:", "FATAL:")) for key in report)
+
+
+def compare(reference, actual):
+    if len(reference) != len(actual):
+        raise ValueError("Expected one reference row for each input in the same order")
+    missed, extra = Counter(), Counter()
+    counts = dict(books=len(reference), reference_rejections=0, checker_rejections=0,
+                  false_positives=0, false_negatives=0, same_verdict=0, same_severity_and_id_set=0,
+                  same_counts_by_severity_and_id=0)
+    for ref, got in zip(reference, actual):
+        a, b = rejected(ref), rejected(got)
+        counts["reference_rejections"] += a
+        counts["checker_rejections"] += b
+        counts["false_positives"] += b and not a
+        counts["false_negatives"] += a and not b
+        counts["same_verdict"] += a == b
+        counts["same_severity_and_id_set"] += ref.keys() == got.keys()
+        counts["same_counts_by_severity_and_id"] += ref == got
+        missed.update(ref.keys() - got.keys())
+        extra.update(got.keys() - ref.keys())
+    return {**counts, "books_missing_code": dict(missed.most_common()),
+            "books_with_extra_code": dict(extra.most_common())}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--epublint", default="epublint")
+    ap.add_argument("--epubveri", help="Optional path to an external epubveri CLI")
+    ap.add_argument("--paths", type=argparse.FileType("r", encoding="utf8"), default=sys.stdin)
+    ap.add_argument("--oracle", type=argparse.FileType("r", encoding="utf8"), required=True,
+                    help="Output of tools/Oracle.java for these exact inputs")
+    args = ap.parse_args()
+    paths = input_paths(args.paths)
+    ref, _ = parse_oracle(args.oracle)
+    result = {"epublint": compare(ref, read_reports(binary(args.epublint), paths, False))}
+    if args.epubveri:
+        result["epubveri"] = compare(ref, read_reports(binary(args.epubveri), paths, True))
+    print(json.dumps(result, indent=2, sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()
