@@ -75,6 +75,8 @@ def compare(reference, actual):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--epublint", default="epublint")
+    ap.add_argument("--require-verdict-match", action="store_true",
+                    help="Fail if EPUBLint and EPUBCheck disagree on whether any book has errors")
     ap.add_argument("--epubveri", help="Optional path to an external epubveri CLI")
     ap.add_argument("--paths", type=argparse.FileType("r", encoding="utf8"), default=sys.stdin)
     ap.add_argument("--oracle", type=argparse.FileType("r", encoding="utf8"), required=True,
@@ -86,6 +88,8 @@ def main():
     if args.epubveri:
         result["epubveri"] = compare(ref, read_reports(binary(args.epubveri), paths, True))
     print(json.dumps(result, indent=2, sort_keys=True))
+    if args.require_verdict_match and result["epublint"]["same_verdict"] != len(paths):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@ from pathlib import Path
 import random
 import shutil
 import statistics
+import subprocess
 import sys
 import time
 
@@ -63,6 +64,23 @@ def summarize(rows, indexes):
     return report
 
 
+def check_gate(report):
+    """Require a win on both complete and comparable-verdict samples."""
+    failures = []
+    for scope in ("all", "same_verdict"):
+        group = report[scope]
+        if not group["books"]:
+            failures.append(f"No books in {scope}")
+            continue
+        for metric in ("wall_ms", "peak_rss_mib"):
+            a = group[metric]["epublint"]
+            b = group[metric]["epubveri"]
+            for statistic in ("median", "p95"):
+                if a[statistic] >= b[statistic]:
+                    failures.append(f"{scope} {metric} {statistic}: {a[statistic]:.3f} >= {b[statistic]:.3f}")
+    return failures
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--epublint", default="epublint")
@@ -70,6 +88,8 @@ def main():
     ap.add_argument("--paths", type=argparse.FileType("r", encoding="utf8"), default=sys.stdin)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--require-win", action="store_true",
+                    help="Fail unless median and p95 time and RSS are lower on all and same-verdict books")
     ap.add_argument("--raw", type=Path, help="Optional new file for ordinal-only measurements")
     args = ap.parse_args()
     if sys.platform not in ("darwin", "linux") or args.rounds < 1:
@@ -80,8 +100,10 @@ def main():
     rng = random.Random(args.seed)
     rows = [{k: [] for k in commands} for _ in paths]
     # Warm the executable filesystem cache without reusing a process.
-    for cmd in commands.values():
-        measure([cmd[0], "--version"])
+    versions = {}
+    for name, cmd in commands.items():
+        version = subprocess.run([cmd[0], "--version"], check=True, capture_output=True, text=True)
+        versions[name] = (version.stdout or version.stderr).strip().splitlines()[0]
     indexes = list(range(len(paths)))
     order = list(commands)
     for round_number in range(args.rounds):
@@ -100,10 +122,15 @@ def main():
                 raise RuntimeError("A validator gave inconsistent exit codes")
     same = [i for i, row in enumerate(rows) if row["epublint"][0][2] == row["epubveri"][0][2]]
     clean = [i for i in same if rows[i]["epublint"][0][2] == 0]
-    print(json.dumps({"rounds": args.rounds, "seed": args.seed,
-                      "all": summarize(rows, indexes),
-                      "same_verdict": summarize(rows, same),
-                      "both_exit_zero": summarize(rows, clean)}, indent=2))
+    report = {"versions": versions, "rounds": args.rounds, "seed": args.seed,
+              "all": summarize(rows, indexes),
+              "same_verdict": summarize(rows, same),
+              "both_exit_zero": summarize(rows, clean)}
+    if args.require_win:
+        report["gate_failures"] = check_gate(report)
+    print(json.dumps(report, indent=2))
+    if report.get("gate_failures"):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
