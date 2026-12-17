@@ -1,0 +1,28 @@
+#include <epublint/epublint.h>
+#include <stdio.h>
+#include <string.h>
+
+#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr); return 1; } } while (0)
+
+int main(void) {
+    const char invalid[] = {0x50,0x4b,0x03,0x04};
+    epublint_finding finding;
+    epublint_session *session = epublint_session_new();
+    CHECK(session && epublint_abi_version() == EPUBLINT_ABI_VERSION);
+    epublint_report *r = epublint_validate_bytes(session, invalid, sizeof invalid);
+    epublint_session_reset(session);
+    epublint_session_free(session);
+    CHECK(r && epublint_status(r) == EPUBLINT_INVALID);
+    CHECK(epublint_count(r) == 1 && epublint_get(r, 0, &finding));
+    CHECK(strcmp(finding.severity, "FATAL") == 0);
+    CHECK(!epublint_get(r, 1, &finding));
+    CHECK(strstr(epublint_json(r), "\"nFatal\":1"));
+    epublint_report_free(r);
+    r = epublint_validate_bytes(NULL, NULL, 1);
+    CHECK(epublint_status(r) == EPUBLINT_FAILURE);
+    epublint_report_free(r);
+    CHECK(epublint_status(NULL) == EPUBLINT_FAILURE);
+    epublint_report_free(NULL);
+    epublint_session_free(NULL);
+    return 0;
+}

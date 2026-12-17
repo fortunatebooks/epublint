@@ -1,0 +1,59 @@
+#ifndef EPUBLINT_H
+#define EPUBLINT_H
+#include <stddef.h>
+#include <stdint.h>
+
+#if defined(_WIN32) && defined(EPUBLINT_EXPORTS)
+# define EPUBLINT_API __declspec(dllexport)
+#elif defined(_WIN32) && defined(EPUBLINT_DLL)
+# define EPUBLINT_API __declspec(dllimport)
+#elif defined(__GNUC__)
+# define EPUBLINT_API __attribute__((visibility("default")))
+#else
+# define EPUBLINT_API
+#endif
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define EPUBLINT_ABI_VERSION 1
+typedef struct epublint_session epublint_session;
+typedef struct epublint_report epublint_report;
+enum { EPUBLINT_OK = 0, EPUBLINT_INVALID = 1, EPUBLINT_FAILURE = 2 };
+
+EPUBLINT_API uint32_t epublint_abi_version(void);
+EPUBLINT_API const char *epublint_version(void);
+
+/* A session reuses validated resource summaries across revisions of one book.
+   Pass NULL for a stateless check. Use one session per concurrent caller. */
+EPUBLINT_API epublint_session *epublint_session_new(void);
+EPUBLINT_API void epublint_session_reset(epublint_session *session);
+EPUBLINT_API void epublint_session_free(epublint_session *session);
+
+/* Synchronous. The UTF-8 filename or immutable bytes need only live for this call.
+   NULL return signals an allocation/internal failure. No exceptions cross the ABI. */
+EPUBLINT_API epublint_report *epublint_validate_file(epublint_session *session, const char *path);
+EPUBLINT_API epublint_report *epublint_validate_bytes(epublint_session *session, const void *data, size_t size);
+
+/* A report outlives its session. Strings are UTF-8, borrowed until report_free.
+   Access a given report on one thread at a time. JSON is serialized on demand. */
+EPUBLINT_API int epublint_status(const epublint_report *report);
+EPUBLINT_API const char *epublint_json(epublint_report *report);
+EPUBLINT_API size_t epublint_count(const epublint_report *report);
+typedef struct epublint_finding {
+    const char *code;
+    const char *severity;
+    const char *message;
+    const char *path;
+    uint32_t line;   /* 1-based, zero when unavailable */
+    uint32_t column;
+} epublint_finding;
+EPUBLINT_API int epublint_get(const epublint_report *report, size_t index, epublint_finding *out);
+EPUBLINT_API uint32_t epublint_cache_hits(const epublint_report *report);
+EPUBLINT_API void epublint_report_free(epublint_report *report);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

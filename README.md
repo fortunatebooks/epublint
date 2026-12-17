@@ -3,9 +3,29 @@
 An independent EPUB 2 and EPUB 3 validator for editors, export pipelines and
 command-line use. Written in C++23 and licensed under MIT.
 
-**In development.** The first implementation is being assembled. Use
+**Early release.** Coverage is still growing. Use
 [EPUBCheck](https://www.w3.org/publishing/epubcheck/) for final conformance
 checks. A clean EPUBLint report only covers the implemented rules.
+
+## Quick start
+
+Use CMake 3.24 or newer, a C++23 compiler and Python 3.9+ for tests. The default build downloads
+checksum-pinned dependencies. Use the system dependencies option for offline builds.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+build/epublint book.epub
+build/epublint book.epub --json report.json --quiet
+build/epublint --jobs 4 --json - one.epub two.epub
+build/epublint --incremental --stats export-1.epub export-2.epub
+```
+
+On multi-configuration generators, look in `build/Release`. Exit codes are 0 for a check
+without errors, 1 for errors or fatal findings, and 2 for an invocation or I/O failure.
+Batch JSON is newline-delimited, in input order. For embedding, use the
+[C API](include/epublint/epublint.h) or the [C++ wrapper](include/epublint/epublint.hpp).
 
 ## Design
 

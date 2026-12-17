@@ -1,0 +1,81 @@
+"""Exercise the public ABI from a non-C++ calling convention."""
+import ctypes as c
+import json
+import sys
+import unittest
+from pathlib import Path
+
+from books import CHAPTER, NAV, OPF, STYLE, book, changed, pack
+
+lib = c.CDLL(str(Path(sys.argv.pop(1)).resolve()))
+
+
+def bind(name, returns, *args):
+    fn = getattr(lib, "epublint_" + name)
+    fn.argtypes = args
+    fn.restype = returns
+    return fn
+
+
+ptr = c.c_void_p
+session_new = bind("session_new", ptr)
+session_reset = bind("session_reset", None, ptr)
+session_free = bind("session_free", None, ptr)
+check = bind("validate_bytes", ptr, ptr, ptr, c.c_size_t)
+report_json = bind("json", c.c_char_p, ptr)
+report_free = bind("report_free", None, ptr)
+cache_hits = bind("cache_hits", c.c_uint32, ptr)
+status = bind("status", c.c_int, ptr)
+
+
+class SessionTest(unittest.TestCase):
+    def setUp(self):
+        self.session = session_new()
+        self.assertTrue(self.session)
+        self.addCleanup(session_free, self.session)
+
+    def validate(self, data, expected, hits):
+        encoded = pack(data)
+        reports = []
+        for session in (None, self.session):
+            handle = check(session, encoded, len(encoded))
+            self.assertTrue(handle)
+            try:
+                self.assertEqual(cache_hits(handle), hits if session else 0)
+                self.assertEqual(status(handle), expected)
+                reports.append(report_json(handle))
+            finally:
+                report_free(handle)
+        self.assertEqual(*reports)
+        return {m["ID"] for m in json.loads(reports[0])["messages"]}
+
+    def test_changes_and_removals(self):
+        original = book()
+        self.validate(original, 0, 0)
+        self.validate(original, 0, 3)
+        # Navigation page is cached but its link no longer resolves.
+        edit = changed(original, CHAPTER, "start", "renamed")
+        self.assertIn("RSC-012", self.validate(edit, 1, 2))
+        edit = changed(edit, NAV, "start", "renamed")
+        self.validate(edit, 0, 2)
+        edit = changed(edit, OPF, 'properties="nav"', '')
+        self.assertIn("RSC-005", self.validate(edit, 1, 2))
+        del edit[STYLE]
+        self.assertIn("RSC-001", self.validate(edit, 1, 2))
+        session_reset(self.session)
+        self.validate(original, 0, 0)
+
+    def test_cache_does_not_trust_crc(self):
+        data = pack(book())
+        r = check(self.session, data, len(data))
+        self.assertEqual(status(r), 0)
+        report_free(r)
+        offset = data.index(CHAPTER.encode()) + len(CHAPTER)
+        corrupt = data[:offset] + bytes([data[offset] ^ 16]) + data[offset + 1:]
+        r = check(self.session, corrupt, len(corrupt))
+        self.assertEqual(status(r), 1)
+        report_free(r)
+
+
+if __name__ == "__main__":
+    unittest.main()
