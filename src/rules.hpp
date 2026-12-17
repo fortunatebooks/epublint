@@ -14,7 +14,7 @@ enum class Tag : unsigned char {
     Cell, Rows, Area, Input, Form, Label, Figure, Caption, Dl, Dt, Dd, Svg, Math, Foreign,
     Ncx, NavMap, NavPoint, NavLabel, Text, Content, Smil, Par, Seq, Switch, Map, Search, Details, DetailsSummary, Embed, Menu, Div, Section, Time, Custom, ForeignObject, SvgTitle
 };
-struct Rule { View name; Tag tag{}; u32 flags=0; };
+struct Rule { View name; Tag tag{}; unsigned char index=0; u32 flags=0; };
 constexpr u32 hash(View s) {
     u32 h=2166136261u;
     for (auto c:s) h=(h^static_cast<unsigned char>(c))*16777619u;
@@ -24,6 +24,7 @@ struct Vocabulary {
     std::array<Rule,512> table{};
     consteval Vocabulary() {
         using enum Tag;
+        unsigned char index=0;
         auto add=[&](View names,Tag tag=Other,u32 flags=0) {
             words(names,[&](View n) {
                 auto i=hash(n)%table.size();
@@ -31,7 +32,8 @@ struct Vocabulary {
                     if (table[i].name==n) throw "duplicate HTML name";
                     i=(i+1)%table.size();
                 }
-                table[i]={n,tag,Known|flags};
+                if (index>=192) throw "expand the HTML element masks";
+                table[i]={n,tag,index++,Known|flags};
             });
         };
         add("html",Html); add("head",Head); add("body",Body); add("title",Title);

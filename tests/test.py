@@ -252,6 +252,55 @@ class CliTest(unittest.TestCase):
             self.check(changed(book(), CHAPTER, '</body>', table + '</body>'), "RSC-005")
         self.check(changed(book(), CHAPTER, '</body>', '<table><tr><td rowspan="0">All</td></tr></table></body>'))
 
+    def test_table_header_references(self):
+        data = book()
+        cells = ('<td headers="left right">Value</td>'
+                 '<th id="left" scope="row">Left</th><th id="right">Right</th>')
+        table = '<table><tr>' + cells + '</tr></table>'
+        self.check(changed(data, CHAPTER, '</body>', table + '</body>'))
+        for refs in ('missing', 'start', 'left left'):
+            invalid = table.replace('left right', refs)
+            self.check(changed(data, CHAPTER, '</body>', invalid + '</body>'), "RSC-005")
+        for second in ('<table><tr><td headers="left">Other</td></tr></table>',
+                       '<table><tr><th id="self" headers="self">Self</th></tr></table>'):
+            self.check(changed(data, CHAPTER, '</body>', table + second + '</body>'), "RSC-005")
+        nested = '<table><tr><td headers="left">' + table + '</td></tr></table>'
+        self.check(changed(data, CHAPTER, '</body>', nested + '</body>'), "RSC-005")
+
+    def test_attribute_placement(self):
+        # Spellings valid on other elements must not leak into general-purpose markup.
+        for version in (False, True):
+            for key in ("autoplay", "controls", "action", "poster", "border", "value", "width",
+                        "height", "checked", "datetime", "cols", "rows", "required", "start",
+                        "accept", "formaction", "rules", "span", "download", "usemap", "for"):
+                with self.subTest(epub3=version, key=key):
+                    issue = self.check(changed(book(version), CHAPTER, "<p ", f'<p {key}="1" '), "RSC-005")
+                    self.assertIn('"' + key + '"', issue["message"])
+        for invalid in ('<table><tr><td scope="col">A</td></tr></table>',
+                        '<table><tr><td abbr="a">A</td></tr></table>',
+                        '<em name="x">X</em>', '<strong type="test">X</strong>',
+                        '<div rows="1"/>', '<div cols="1"/>', '<ol checked="checked"><li>A</li></ol>',
+                        '<ul start="1"><li>A</li></ul>', '<blockquote href="#start">A</blockquote>',
+                        '<p><input href="#start"/></p>'):
+            self.check(changed(book(), CHAPTER, '</body>', invalid + '</body>'), "RSC-005")
+
+        valid = ('<ol reversed="reversed" start="3" type="i"><li value="2">Two</li></ol>'
+                 '<p><label for="a">A</label><input id="a" type="text" required="required"/>'
+                 '<textarea rows="1" cols="10">Text</textarea><meter min="0" max="2" value="1"/>'
+                 '<a download="example" href="#start">Link</a><data value="1">One</data></p>'
+                 '<table><colgroup span="2"/><tr><th scope="row" abbr="a">A</th><td>B</td></tr></table>')
+        self.check(changed(book(), CHAPTER, '</body>', valid + '</body>'))
+        for a in ('onmadeup="x"', 'onbeforeunload="x"', 'xml:id="other"'):
+            self.check(changed(book(), CHAPTER, '<p ', f'<p {a} '), "RSC-005")
+        script = changed(book(), OPF, 'id="ch"', 'id="ch" properties="scripted"')
+        self.check(changed(script, CHAPTER, '<p ', '<p onclick="run()" '))
+        self.check(changed(script, CHAPTER, '<body>', '<body onbeforeunload="run()">'))
+        self.check(changed(book(False), CHAPTER, '</p>', '<a href="#start" target="_blank">A</a></p>'))
+        self.check(changed(book(False), CHAPTER, '</p>', '<a name="x">A</a></p>'), "RSC-005")
+        legacy = '<table summary="Test"><tr><td abbr="a" scope="col">A</td></tr></table>'
+        self.check(changed(book(False), CHAPTER, '</body>', legacy + '</body>'))
+        self.check(changed(book(), CHAPTER, '</body>', legacy + '</body>'), "RSC-005")
+
     def test_attributes_and_accessibility(self):
         for v3 in (False, True):
             for problem in ('foo="z"', 'href="foo"', 'name="test"', 'dir="down"'):

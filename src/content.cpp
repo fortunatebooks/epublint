@@ -12,7 +12,7 @@ struct Frame {
     u32 flags=0, ancestors=0, children=0;
     Role links=Role::link;
     bool text=false, label=false, list=false, fallback=false, dictionary_entry=false;
-    u32 reference=missing, group=0;
+    u32 reference=missing, group=0, table=0;
 };
 bool has_text(View s) {
     return std::any_of(s.begin(),s.end(),[](char c){return !space(c);});
@@ -64,6 +64,9 @@ struct DocumentReader final : Visitor {
     size_t time_depth=0;
     // These references resolve within a single document and die with the reader.
     std::vector<std::pair<std::string,Pos>> local_targets;
+    struct HeaderTarget {std::string id; Pos where; u32 table;};
+    lint::Map<u32> table_headers;
+    std::vector<HeaderTarget> header_targets;
     Pos style_at;
     std::string style;
 
@@ -127,7 +130,7 @@ struct DocumentReader final : Visitor {
         } else if (key=="level" && (value.empty() || !std::all_of(value.begin(),value.end(),digit) ||
                                   value.find_first_not_of('0')==View::npos)) syntax("Expected a positive aria-level.");
     }
-    void attributes(Attrs a,Frame& f) {
+    void attributes(Attrs a,Frame& f,const rules::Rule& rule={}) {
         View lang,xml_lang;
         if (depth==1 && v3) {
             if (auto declarations=a.get("prefix",ns_epub);declarations.data())
@@ -138,11 +141,14 @@ struct DocumentReader final : Visitor {
             auto k=key.local;
             View v=pair[1];
             if ((f.flags&rules::Known) && key.uri.empty()) {
-                if (!rules::html_attribute(f.tag,k,v3)) syntax("Unexpected XHTML attribute "+quote(k)+".");
+                if (!rules::html_attribute(rule,k,v3))
+                    syntax("Unexpected XHTML attribute "+quote(k)+" on "+quote(rule.name)+".");
                 else if (v3 && k.starts_with("aria-")) aria(k.substr(5),v);
                 else if (v3 && k=="role" && !rules::roles.contains(v)) syntax("Unknown ARIA role "+quote(v)+".");
                 else if (k=="dir" && !one_of(v,"ltr","rtl") && (!v3 || v!="auto")) syntax("Invalid text direction.");
             }
+            if ((f.flags&rules::Known) && key.uri==ns_xml && !one_of(k,"lang","space","base"))
+                syntax("Unexpected XML attribute "+quote(k)+" on an XHTML element.");
             if (key.uri==ns_epub && v3) {
                 if (k=="prefix" && depth!=1) syntax("Declare epub:prefix on the document root.");
                 else if (!one_of(k,"type","prefix","textref","refines"))
@@ -197,8 +203,6 @@ struct DocumentReader final : Visitor {
         if (v3 && (f.tag==Ol || f.tag==Ul) && a.get("role")=="directory") syntax("Obsolete directory role on list.");
         if (v3 && navigation && f.tag==Nav && (a.contains("aria-label") || a.contains("aria-labelledby")))
             syntax("Use a heading to label the navigation section.");
-        if (f.tag==Meta && a.contains("value")) syntax("Use content instead of value on meta.");
-        if (!v3 && f.tag==Li && a.contains("value")) syntax("The li value attribute is not in XHTML 1.1.");
         if (lang.data() && xml_lang.data() && !ieq(lang,xml_lang)) syntax("lang and xml:lang must agree.");
         if ((!lang.empty() && !language(lang)) || (!xml_lang.empty() && !language(xml_lang)))
             syntax("Malformed language tag.");
@@ -290,13 +294,34 @@ struct DocumentReader final : Visitor {
             if (f.tag==Span) parent.fallback=true;
         }
     }
+    void cell_headers(QName n,Attrs a,u32 table) {
+        // A later th can supply the requested ID. Resolve it after this document
+        // and require the same nearest table, even for nested tables.
+        auto cell=a.get("id");
+        if (n.local=="th" && !cell.empty()) {
+            doc.cost.charge(cell.size());
+            table_headers.emplace(cell,table);
+        }
+        auto names=a.get("headers");
+        if (!names.data()) return;
+        std::unordered_set<View> seen;
+        words(names,[&](View idref){
+            if (idref==cell) syntax("A table cell cannot reference itself in headers.");
+            else if (!seen.insert(idref).second) syntax("Duplicate table header ID "+quote(idref)+".");
+            else {
+                doc.cost.charge(idref.size());
+                header_targets.push_back({std::string(idref),pos(),table});
+            }
+        });
+    }
     void html_element(QName n,Attrs a,Frame& parent,Frame& f) {
         auto rule=rules::html.get(n.local);
         f.tag=rule.tag; f.flags=rule.flags;
         if (v3 && !f.flags && custom_element(n.local)) {f.tag=Custom;f.flags=rules::Known;}
         if (f.tag==Form) f.flags|=rules::Form;
         structure(parent,f,n);
-        attributes(a,f);
+        rule.tag=f.tag;
+        attributes(a,f,rule);
         navigation_structure(parent,f,a);
         switch (f.tag) {
         case A: case Area: {
@@ -313,13 +338,17 @@ struct DocumentReader final : Visitor {
             break;
         }
         case Img:
+            if (v3 && a.contains("border") && a.get("border")!="0")
+                syntax("The obsolete image border attribute only accepts 0.");
             if (!v3 && !a.contains("alt")) syntax("An img needs alt text. Use alt=\"\" for decoration.");
             if (!a.contains("src") && !a.contains("srcset")) syntax("Missing image source.");
             ref(a.get("src"),parent.tag==Picture ? Role::picture_image : Role::image);
             srcset(a.get("srcset"),parent.tag==Picture ? Role::picture_image : Role::image);
             f.text=!a.get("alt").empty();
             break;
+        case Table: f.table=sequence;break;
         case Cell:
+            if (v3) cell_headers(n,a,f.table);
             for (View key:{"colspan"sv,"rowspan"sv}) {
                 auto value=a.get(key);
                 if (!value.data()) continue;
@@ -329,8 +358,6 @@ struct DocumentReader final : Visitor {
                 if (ec!=std::errc{} || end!=value.data()+value.size() || outside)
                     syntax("Invalid table cell "+quote(key)+".");
             }
-            if (v3 && n.local=="td" && (a.contains("scope") || a.contains("abbr")))
-                syntax("In EPUB 3, scope and abbr belong on a table header cell.");
             if (a.contains("scope") && !one_of(a.get("scope"),"row","col","rowgroup","colgroup"))
                 syntax("Invalid table header scope.");
             break;
@@ -369,6 +396,8 @@ struct DocumentReader final : Visitor {
             }
             break;
         case Script: {
+            if (v3 && a.contains("charset") && (!a.contains("src") || !ieq(a.get("charset"),"utf-8")))
+                syntax("The obsolete script charset attribute requires an external UTF-8 script.");
             auto type=trim(a.get("type"));
             if (type.empty() || javascript(type)) doc.features|=Property::Script;
             else if (type!="module" && a.contains("src")) syntax("Data blocks cannot have a script src attribute.");
@@ -501,6 +530,7 @@ struct DocumentReader final : Visitor {
         auto& f=frames[depth];
         f={};
         f.links=parent.links;
+        f.table=parent.table;
         f.ancestors=parent.ancestors|parent.flags;
         ++parent.children;
         if (time_depth) syntax("A time element without datetime must contain only text.");
@@ -594,6 +624,11 @@ struct DocumentReader final : Visitor {
         if (f.text && navigation) parent.text=true;
     }
     void finish() override {
+        for (const auto& [target,where,table]:header_targets) {
+            auto it=table_headers.find(target);
+            if (it==table_headers.end() || it->second!=table)
+                err("RSC-005","Expected header ID "+quote(target)+" on a th in this table.",where);
+        }
         for (const auto& [target,where]:local_targets)
             if (!doc.ids.contains(target)) err("RSC-005","No local ID "+quote(target)+" for this ARIA attribute.",where);
         if (media==xhtml) {
