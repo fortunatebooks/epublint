@@ -59,7 +59,7 @@ struct Callbacks {
                 return;
             }
             if (id=="-//W3C//DTD MathML 3.0//EN" && uri=="http://www.w3.org/Math/DTD/mathml3/mathml3.dtd" &&
-                one_of(d.media,"application/mathml+xml",svg,xhtml)) return;
+                one_of(d.media,"application/mathml+xml","application/mathml-presentation+xml","application/mathml-content+xml",svg,xhtml)) return;
             if (d.media==ncx && id=="-//NISO//DTD ncx 2005-1//EN" &&
                 uri=="http://www.daisy.org/z3986/2005/ncx-2005-1.dtd") return;
             if (d.media==svg && id=="-//W3C//DTD SVG 1.1//EN" &&
@@ -84,7 +84,7 @@ struct Callbacks {
     }
     static void XMLCALL prefix(void* p,const char* prefix_name,const char* uri) {
         invoke(p,[&](Visitor& d){
-            if (nullable(prefix_name)=="epub" && nullable(uri)!=ns_epub)
+            if (d.v3 && nullable(prefix_name)=="epub" && nullable(uri)!=ns_epub)
                 d.warn("HTM-010","The epub prefix is bound to an unexpected namespace.",d.pos());
         });
     }

@@ -49,6 +49,7 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3) {
     if (s.size()>max_token) limit("URL exceeds validation limit.");
     if (s.find_first_of("\r\n\t\\")!=View::npos || s.find('\0')!=View::npos)
         return invalid("RSC-020","Invalid URL characters in");
+    if (s.find(' ')!=View::npos) c.err("RSC-020","URL spaces must be percent-encoded.",where);
     auto hash=s.find('#');
     if (hash!=View::npos) {
         result.has_hash=true;
@@ -181,7 +182,7 @@ bool javascript(View t) {
 }
 bool core_media(View t) {
     return content_type(t) || font_type(t) || javascript(t) ||
-        one_of(t,"image/png","image/jpeg","image/gif","image/webp","audio/mpeg","audio/mp4",
+        one_of(t,"image/png","image/jpeg","image/gif","image/webp","image/avif","image/jxl","audio/mpeg","audio/mp4",
                "audio/ogg",css,smil,"application/pls+xml");
 }
 } // namespace lint

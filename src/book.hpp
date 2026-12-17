@@ -8,6 +8,7 @@ enum Property : u32 {
     Remote = 64u, DataNav = 128u
 };
 enum class Role : unsigned char {
+    picture_image, picture_source, video, audio_source, video_source, region,
     link, image, sheet, import, background, font, script, media, source, poster, object,
     frame, use, nav, landmark, page, overlay_text, overlay_audio, ncx_link, search, other
 };
@@ -17,6 +18,7 @@ struct Ref {
     Role role;
     bool fallback = false;
     std::string type;
+    u32 group = 0;
 };
 struct Summary : Log {
     Map<u32> ids;
@@ -25,7 +27,7 @@ struct Summary : Log {
     Pos viewport_pos;
     Set classes;
     u32 features=0, toc=0, page_lists=0, landmarks=0, viewports=0;
-    bool page_break=false, dictionary=false, viewbox=false, parsed=true;
+    bool page_break=false, dictionary=false, viewbox=false, parsed=true, v3=true;
     Budget cost;
     void ref(View url, Pos pos, Role role, View type={}, bool fallback=false) {
         // Data URLs can be megabytes long. Only the scheme and media type are useful.
@@ -57,7 +59,7 @@ struct SpineRef {
 struct PackageLink {
     std::string path;
     Pos pos;
-    bool guide;
+    bool guide, embedded;
 };
 struct Package {
     std::string path,uid,toc,active_class,playback_class;

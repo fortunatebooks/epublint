@@ -10,7 +10,8 @@ struct Frame {
     Tag tag = Other;
     u32 flags=0, ancestors=0, children=0;
     Role links=Role::link;
-    bool text=false, label=false, list=false, fallback=false, picture=false;
+    bool text=false, label=false, list=false, fallback=false, hidden=false;
+    u32 reference=missing, group=0;
 };
 bool has_text(View s) {
     return std::any_of(s.begin(),s.end(),[](char c){return !space(c);});
@@ -55,7 +56,9 @@ struct DocumentReader final : Visitor {
     Summary& doc;
     const bool navigation;
     std::array<Frame,257> frames;
-    u32 sequence=0, heads=0, bodies=0, titles=0, maps=0, points=0, styles=0;
+    u32 sequence=0, heads=0, bodies=0, titles=0, maps=0, points=0, styles=0, keys=0;
+    bool play_order_seen=false;
+    Set landmarks;
     Pos style_at;
     std::string style;
 
@@ -77,6 +80,15 @@ struct DocumentReader final : Visitor {
     }
     void srcset(View candidates,Role role,View type={}) {
         while (!(candidates=trim(candidates)).empty()) {
+            if (candidates.size()>=5 && ieq(candidates.substr(0,5),"data:")) {
+                auto comma=candidates.find(',');
+                if (comma==View::npos) {syntax("Invalid data URL.");return;}
+                ref(candidates.substr(0,comma),role,type);
+                auto next=candidates.find(',',comma+1);
+                if (next==View::npos) return;
+                candidates.remove_prefix(next+1);
+                continue;
+            }
             auto end=candidates.find_first_of(" \t\r\n");
             auto url=candidates.substr(0,end);
             candidates.remove_prefix(url.size());
@@ -101,6 +113,8 @@ struct DocumentReader final : Visitor {
             auto k=key.local;
             View v=pair[1];
             if (k=="id" && (key.uri.empty() || key.uri==ns_xml)) id(v);
+            else if (!v3 && key.uri.empty() && one_of(k,"link","vlink","alink","bgcolor","text"))
+                syntax("Obsolete presentational attribute "+quote(k)+".");
             else if (k=="lang") {
                 if (key.uri==ns_xml) xml_lang=v;
                 else if (key.uri.empty()) lang=v;
@@ -162,7 +176,8 @@ struct DocumentReader final : Visitor {
     void navigation_structure(Frame& parent,Frame& f,Attrs a) {
         if (f.tag==Nav) {
             auto types=a.get("type",ns_epub);
-            if (has(types,"toc")) {++doc.toc; f.links=Role::nav;}
+            if (has(types,"region-based")) f.links=Role::region;
+            else if (has(types,"toc")) {++doc.toc; f.links=Role::nav;}
             else if (has(types,"page-list")) {++doc.page_lists;f.links=Role::page;}
             else if (has(types,"landmarks")) {++doc.landmarks;f.links=Role::landmark;}
             else if (navigation && types.empty()) syntax("Navigation sections need an epub:type.");
@@ -193,20 +208,24 @@ struct DocumentReader final : Visitor {
         case A: case Area: {
             auto href=a.get("href");
             if (href.data()) {
-                if (trim(href).empty()) warn("HTM-045","Empty hyperlink.",pos());
+                if (f.links==Role::landmark) {
+                    auto kind=a.get("type",ns_epub);
+                    if (!kind.empty() && !landmarks.insert(std::string(kind)+"\n"+std::string(href)).second)
+                        syntax("A landmark with this type and destination already exists.");
+                }
                 if (href.size()>=11 && ieq(href.substr(0,11),"javascript:")) doc.features|=Property::Script;
                 else ref(href,f.links);
             }
             break;
         }
         case Img:
-            if (!a.contains("alt")) syntax("An img needs alt text. Use alt=\"\" for decoration.");
+            if (!v3 && !a.contains("alt")) syntax("An img needs alt text. Use alt=\"\" for decoration.");
             if (!a.contains("src") && !a.contains("srcset")) syntax("Missing image source.");
-            ref(a.get("src"),Role::image,{},parent.tag==Picture);
-            srcset(a.get("srcset"),Role::image);
+            ref(a.get("src"),parent.tag==Picture ? Role::picture_image : Role::image);
+            srcset(a.get("srcset"),parent.tag==Picture ? Role::picture_image : Role::image);
             f.text=!a.get("alt").empty();
             break;
-        case Picture: f.picture=true;break;
+        case Picture: break;
         case Link: {
             auto rel=a.get("rel");
             if (has(rel,"alternate") && has(rel,"stylesheet") && a.get("title").empty())
@@ -221,20 +240,30 @@ struct DocumentReader final : Visitor {
                 doc.viewport=a.get("content"); doc.viewport_pos=pos();
             }
             break;
-        case Script:
-            doc.features|=Property::Script;
-            ref(a.get("src"),Role::script,a.get("type"));break;
+        case Script: {
+            auto type=trim(a.get("type"));
+            if (type.empty() || javascript(type)) doc.features|=Property::Script;
+            else if (type!="module" && a.contains("src")) syntax("Data blocks cannot have a script src attribute.");
+            ref(a.get("src"),Role::script,type);break;
+        }
         case Style: start_style(); break;
         case Audio: case Video:
-            ref(a.get("src"),Role::media,a.get("type"));
+            f.group=sequence;
+            ref(a.get("src"),f.tag==Video ? Role::video : Role::media,a.get("type"));
             ref(a.get("poster"),Role::poster);
             break;
         case Source:
-            ref(a.get("src"),Role::source,a.get("type"));
-            srcset(a.get("srcset"),Role::source,a.get("type"));
+            ref(a.get("src"),parent.tag==Video ? Role::video_source : Role::audio_source,a.get("type"));
+            if (a.contains("src") && !doc.refs.empty()) doc.refs.back().group=parent.group;
+            srcset(a.get("srcset"),Role::picture_source,a.get("type"));
             if (parent.tag!=Picture && parent.tag!=Audio && parent.tag!=Video) syntax("Unexpected source element.");
             break;
-        case Object: ref(a.get("data"),Role::object,a.get("type"));break;
+        case Object:
+            if (a.contains("data")) {
+                f.reference=u32(doc.refs.size());
+                ref(a.get("data"),Role::object,a.get("type"));
+            } else if (v3) syntax("The object element needs a data URL.");
+            break;
         case Iframe: ref(a.get("src"),Role::frame);break;
         case Input: ref(a.get("src"),Role::image);break;
         case Track: ref(a.get("src"),Role::other); break;
@@ -244,6 +273,7 @@ struct DocumentReader final : Visitor {
             break;
         }
         if (a.contains("cite")) ref(a.get("cite"),Role::link);
+        if (parent.tag==Object && !a.contains("hidden") && n.local!="param") parent.fallback=true;
     }
 
     void vector_element(QName n,Attrs a,Frame& f) {
@@ -280,6 +310,10 @@ struct DocumentReader final : Visitor {
             f.tag=NavPoint; ++points;
             if (parent.tag!=NavPoint && parent.tag!=NavMap) syntax("Misplaced NCX navigation point.");
             required(a,"id");
+            if (!play_order_seen && a.contains("playOrder")) {
+                play_order_seen=true;
+                if (a.get("playOrder")!="1") syntax("NCX playOrder must start at 1.");
+            }
         } else if (tag=="navLabel") {f.tag=NavLabel;parent.label=true;}
         else if (tag=="text") f.tag=Text;
         else if (tag=="pageTarget") {
@@ -289,7 +323,6 @@ struct DocumentReader final : Visitor {
             ref(required(a,"src"),Role::ncx_link);
         } else if (tag=="meta" && a.get("name")=="dtb:uid") {
             auto uid=required(a,"content");
-            if (trim(uid)!=uid) warn("NCX-004","Whitespace around NCX identifier.",pos());
             doc.ncx_uid=trim(uid);
         }
     }
@@ -330,7 +363,6 @@ struct DocumentReader final : Visitor {
             if ((media==xhtml && !n.is(ns_html,"html")) || (media==svg && !n.is(ns_svg,"svg")) ||
                 (media==smil && !n.is(ns_smil,"smil")) || (media==ncx && !n.is(ns_ncx,"ncx")))
                 syntax("Wrong root element or namespace for "+quote(media)+".");
-            if (media==xhtml && !v3 && a.contains("lang")) syntax("Use xml:lang in EPUB 2 XHTML.");
         }
         if (n.uri==ns_html) {html_element(n,a,parent,f);return;}
         attributes(a,f);
@@ -346,7 +378,8 @@ struct DocumentReader final : Visitor {
             f.tag=Switch; doc.features|=Property::Switch;
             if (v3) warn("RSC-017","The epub:switch construct is deprecated.",pos());
         } else if (media=="application/vnd.epub.search-key-map+xml") {
-            if (n.local=="search-key-group" || n.local=="match") ref(a.get("href"),Role::search);
+            if (n.local=="search-key-group") {++keys;ref(required(a,"href"),Role::search);}
+            else if (n.local=="match" || n.local=="value") required(a,"value");
             else if (n.local!="search-key-map") syntax("Unexpected search key map element.");
         } else if (n.uri.empty() && content_type(media)) syntax("Element without an XML namespace.");
         else f.tag=Foreign;
@@ -384,7 +417,8 @@ struct DocumentReader final : Visitor {
         if (!v3 && (f.tag==Blockquote || f.tag==Body) && !f.children)
             syntax("Expected block content.");
         if (f.tag==NavPoint && (!f.label || !f.list)) syntax("An NCX point needs a label and destination.");
-        if (f.tag==Text && media==ncx && !f.text) err("NCX-006","Empty NCX text label.",pos());
+        if (f.tag==Title && v3 && !f.text) syntax("An XHTML title cannot be empty.");
+        if (f.tag==Object && f.reference!=missing && (f.fallback || f.text)) doc.refs[f.reference].fallback=true;
         if (f.tag==Par && !f.label) syntax("Missing text reference in SMIL par.");
         if (f.text && navigation) parent.text=true;
     }
@@ -398,6 +432,7 @@ struct DocumentReader final : Visitor {
             if (navigation && (doc.toc!=1 || doc.page_lists>1 || doc.landmarks>1))
                 syntax("A navigation document needs one toc and at most one page-list and landmarks section.");
         } else if (media==ncx && (!maps || !points)) syntax("Missing NCX navMap or navigation point.");
+        else if (media=="application/vnd.epub.search-key-map+xml" && !keys) syntax("Missing search key groups.");
         else if (media==smil && !bodies) syntax("Missing SMIL body.");
     }
 };

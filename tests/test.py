@@ -80,7 +80,6 @@ class CliTest(unittest.TestCase):
             ('<p id="start"><div /></p>', "RSC-005"),
             ('<p id="start"/><p id="start"/>', "RSC-005"),
             ('<p id="start"><a href="#start"><a href="#start"/></a></p>', "RSC-005"),
-            ('<p id="start"><img src="x.jpg"/></p>', "RSC-005"),
             ('<p id="start"><i></p>', "RSC-016"),
             ('<p id="start"><script>void(0)</script></p>', "OPF-014"),
             ('<p id="start"><a href="file:///foo">file</a></p>', "RSC-030"),
@@ -91,6 +90,7 @@ class CliTest(unittest.TestCase):
         for text, code in examples:
             with self.subTest(text=text):
                 self.check({**book(), CHAPTER: page(text)}, code)
+        self.check(changed(book(False), CHAPTER, "</p>", '<img src="x.jpg"/></p>'), "RSC-005")
         self.check({**book(), CHAPTER: '<!DOCTYPE html [<!ENTITY x SYSTEM "file:///forbidden">]>'
                     '<html xmlns="http://www.w3.org/1999/xhtml">&x;</html>'}, "HTM-003")
         self.check({**book(), CHAPTER: page("<div>" * 260 + "</div>" * 260)}, "LINT-001")

@@ -110,7 +110,7 @@ class Css : public Context {
         if (peek()!=')') syntax("Missing closing parenthesis in url().",p);
         else next();
         if (value.empty()) err("CSS-002","Empty CSS URL.",p);
-        else doc.ref(value,p,role);
+        else if (!value.starts_with('#') && role!=Role::other) doc.ref(value,p,role);
     }
 public:
     Css(Summary& summary,View file,View source,Pos start)
@@ -134,7 +134,7 @@ public:
             if (!directive) {
                 if (!stack[depth].declarations) syntax("Expected a CSS rule block.",start);
                 else if (!colon || (!value && !first.starts_with("--"))) syntax("Incomplete CSS declaration.",start);
-                else if (ieq(first,"direction") || ieq(first,"unicode-bidi"))
+                else if (doc.v3 && (ieq(first,"direction") || ieq(first,"unicode-bidi")))
                     err("CSS-001","Use markup to set text direction instead of "+quote(first)+".",start);
             }
             stack[depth].content=true;
@@ -192,7 +192,7 @@ public:
                     if (doc.classes.emplace(word.substr(1)).second) doc.cost.charge(word.size());
                 }
                 if (peek()=='(' && ieq(word,"url")) {
-                    url(p,importing ? Role::import : stack[depth].font ? Role::font : Role::background);
+                    url(p,ieq(first,"@namespace") ? Role::other : importing ? Role::import : stack[depth].font ? Role::font : Role::background);
                     importing=false;
                 }
             } else {
@@ -227,7 +227,7 @@ void check_css(Summary& doc,View path,View source,Pos start,bool declarations) {
     if (source.starts_with("@charset \"")) {
         auto t=source.substr(10);
         auto declared=t.substr(0,t.find('"'));
-        if (!ieq(declared,"utf-8") && !ieq(declared,"utf-16"))
+        if (!ieq(declared,"utf-8") && !ieq(declared,"utf-16") && !ieq(declared,"utf-16be") && !ieq(declared,"utf-16le"))
             c.err("CSS-004","Unsupported stylesheet encoding.",start);
     }
     Css(doc,path,source,start).parse(declarations);

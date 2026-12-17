@@ -11,6 +11,7 @@ bool uuid(View s) {
     return true;
 }
 bool media_syntax(View type) {
+    type=trim(type.substr(0,type.find(';')));
     auto slash=type.find('/');
     return slash && slash!=View::npos && slash+1<type.size() && type.find('/',slash+1)==View::npos &&
         type.find_first_of("\t\r\n ;")==View::npos;
@@ -28,7 +29,7 @@ struct PackageReader final : Visitor {
     std::string unique, element, value, id, property, refines, scheme, section, page_map;
     Pos at;
     unsigned titles=0, languages=0, identifiers=0, modified=0, nav=0, covers=0, phase=0;
-    unsigned metadata=0, manifest=0, spine=0, layouts=0;
+    unsigned metadata=0, manifest=0, spine=0, layouts=0, children=0;
     bool duration=false, unknown_version=false;
 
     PackageReader(Context c,Package& pkg,Budget& b)
@@ -73,7 +74,7 @@ struct PackageReader final : Visitor {
             unknown_version=true;
         }
         book.v3=v3=ver!="2.0";
-        unique=a.get("unique-identifier");
+        unique=trim(a.get("unique-identifier"));
         if (unique.empty()) err("OPF-048","The package needs a unique-identifier.",pos());
         if (v3) prefixes_in(a.get("prefix"));
         if (a.contains("lang",ns_xml) && !language(a.get("lang",ns_xml)))
@@ -82,6 +83,7 @@ struct PackageReader final : Visitor {
     }
     void group(QName n,Attrs a) {
         section=n.local;
+        children=0;
         if (n.uri!=ns_opf) {syntax("A package child uses the wrong namespace.");return;}
         if (section=="metadata") {
             if (++metadata!=1 || phase) syntax("Metadata must appear once, before the manifest.");
@@ -92,7 +94,7 @@ struct PackageReader final : Visitor {
         } else if (section=="spine") {
             if (++spine!=1 || phase!=2) syntax("The spine must follow the manifest.");
             phase=3;
-            book.toc=a.get("toc");
+            book.toc=trim(a.get("toc"));
             if (!v3 && book.toc.empty()) syntax("EPUB 2 requires a spine toc attribute.");
             if (a.contains("page-map")) {page_map=a.get("page-map");syntax("Non-standard page-map attribute.");}
             if (a.contains("page-progression-direction") &&
@@ -104,13 +106,15 @@ struct PackageReader final : Visitor {
         } else syntax("Unexpected package element "+quote(section)+".");
     }
     void start_metadata(QName n,Attrs a) {
-        at=pos(); id=a.get("id"); value.clear(); property.clear(); refines.clear(); scheme.clear();
+        at=pos(); id=trim(a.get("id")); value.clear(); property.clear(); refines.clear(); scheme.clear();
         if (n.uri==ns_dc) {
             element=n.local;
             if (!one_of(n.local,"title","identifier","language","date","subject","source","creator",
                 "contributor","description","publisher","rights","format","relation","coverage","type"))
                 syntax("Unknown Dublin Core metadata element.");
             scheme=a.get("scheme",ns_opf);
+            if (a.contains("file-as",ns_opf) && (v3 || !one_of(element,"creator","contributor")))
+                syntax("The file-as attribute is only allowed for EPUB 2 creators and contributors.");
             return;
         }
         if (n.is(ns_opf,"link") && v3) {
@@ -121,6 +125,7 @@ struct PackageReader final : Visitor {
         element="meta";
         if (a.contains("property") && v3) {
             property=required(a,"property");
+            if (a.get("scheme").starts_with("xsd:")) warn("OPF-086c","The xsd prefix is deprecated.",pos());
             check_prefix(property);
             if (property.find(' ')!=View::npos) err("OPF-025","A meta element must describe one property.",at);
             refines=a.get("refines");
@@ -160,8 +165,8 @@ struct PackageReader final : Visitor {
                 if (refines.empty()) ++modified;
                 if (!date_time(s,true)) err("RSC-005","Use UTC YYYY-MM-DDThh:mm:ssZ for dcterms:modified.",at);
             } else if (property=="rendition:layout") {
-                book.fixed=s=="pre-paginated";
-                if (++layouts>1 || !one_of(s,"pre-paginated","reflowable") || !refines.empty())
+                book.fixed=s=="pre-paginated" || s=="roll";
+                if (++layouts>1 || !one_of(s,"pre-paginated","reflowable","roll") || !refines.empty())
                     err("RSC-005","Invalid rendition:layout metadata.",at);
             } else if (property=="rendition:orientation" && !one_of(s,"landscape","portrait","auto"))
                 err("RSC-005","Invalid rendition orientation.",at);
@@ -173,11 +178,11 @@ struct PackageReader final : Visitor {
             } else if (property=="media:active-class") book.active_class=s;
             else if (property=="media:playback-active-class") book.playback_class=s;
         }
-        if (s.empty()) err("RSC-005","Empty "+quote(element)+" metadata.",at);
+        if (s.empty() && (v3 || one_of(element,"title","language","identifier"))) err("RSC-005","Empty "+quote(element)+" metadata.",at);
     }
     void item(Attrs a) {
         if (book.items.size()>=max_entries) limit("Too many manifest items.");
-        auto key=required(a,"id"), href=required(a,"href"), type=required(a,"media-type");
+        auto key=trim(required(a,"id")), href=required(a,"href"), type=required(a,"media-type");
         if (!media_syntax(type)) syntax("Invalid media-type.");
         if (type=="text/html") warn("OPF-035","Use application/xhtml+xml for XHTML.",pos());
         auto target=resolve(*this,pos(),path,href,v3);
@@ -188,8 +193,8 @@ struct PackageReader final : Visitor {
         Item resource;
         resource.id=key; resource.path=std::move(target.path); resource.type=lowercase(type);
         resource.remote=!target.local(); resource.pos=pos();
-        resource.fallback=a.get("fallback");
-        resource.overlay=a.get("media-overlay");
+        resource.fallback=trim(a.get("fallback"));
+        resource.overlay=trim(a.get("media-overlay"));
         if (!v3 && (a.contains("properties") || a.contains("media-overlay"))) syntax("EPUB 3 attribute in EPUB 2 manifest.");
         words(a.get("properties"),[&](View token){
             for (auto [keyword,bit]:properties) {
@@ -204,6 +209,11 @@ struct PackageReader final : Visitor {
                     err("OPF-012","Property "+quote(token)+" does not apply to "+quote(type)+".",pos());
                 return;
             }
+            if (one_of(token,"dictionary","glossary","index","search-key-map")) {
+                if (token=="search-key-map" && !resource.path.ends_with(".xml"))
+                    warn("OPF-080","Use the .xml extension for search key maps.",pos());
+                return;
+            }
             if (token.find(':')==View::npos) err("OPF-027","Unknown manifest property "+quote(token)+".",pos());
             else check_prefix(token);
         });
@@ -215,7 +225,7 @@ struct PackageReader final : Visitor {
         book.items.push_back(std::move(resource));
     }
     void itemref(Attrs a) {
-        auto key=required(a,"idref");
+        auto key=trim(required(a,"idref"));
         if (!ncname(key)) syntax("Invalid spine idref.");
         auto linear=a.get("linear");
         if (linear.data() && !one_of(linear,"yes","no")) syntax("linear must be yes or no.");
@@ -223,7 +233,7 @@ struct PackageReader final : Visitor {
         if (has(props,"page-spread-left") && has(props,"page-spread-right"))
             err("OPF-011","An item cannot be on both facing pages.",pos());
         std::optional<bool> fixed;
-        if (has(props,"rendition:layout-pre-paginated")) fixed=true;
+        if (has(props,"rendition:layout-pre-paginated") || has(props,"rendition:layout-roll")) fixed=true;
         if (has(props,"rendition:layout-reflowable")) {
             if (fixed.has_value()) syntax("Contradictory layout overrides.");
             fixed=false;
@@ -245,11 +255,11 @@ struct PackageReader final : Visitor {
         }
         if (target.local()) {
             budget.charge(target.path.size());
-            book.links.push_back({std::move(target.path),pos(),guide});
+            book.links.push_back({std::move(target.path),pos(),guide,target.has_hash});
         }
     }
     void open(QName n,Attrs a) override {
-        if (auto key=a.get("id");key.data()) {
+        if (auto key=trim(a.get("id"));key.data()) {
             if (!ncname(key)) syntax("An OPF id must be an XML name without a colon.");
             if (!ids.emplace(key).second) syntax("Duplicate package ID "+quote(key)+".");
             budget.charge(key.size());
@@ -258,6 +268,7 @@ struct PackageReader final : Visitor {
         if (unknown_version) return;
         if (depth==2) {group(n,a);return;}
         if (depth==3) {
+            ++children;
             if (section=="metadata") start_metadata(n,a);
             else if (section=="manifest") {
                 if (n.is(ns_opf,"item")) item(a);
@@ -281,7 +292,10 @@ struct PackageReader final : Visitor {
     }
     void close(QName) override {
         if (depth==3 && section=="metadata" && !element.empty()) {metadata_value();element.clear();}
-        if (depth==2) section.clear();
+        if (depth==2) {
+            if (!children && one_of(section,"guide","tours")) syntax("Empty "+section+" element.");
+            section.clear();
+        }
     }
     void finish() override;
 };
@@ -373,7 +387,7 @@ void PackageReader::finish() {
         item->order=order++;
         item->linear=ref.linear; item->fixed=ref.fixed.value_or(book.fixed);
         if (item->properties&DataNav) warn("OPF-077","Keep the data navigation document out of the spine.",ref.pos);
-        if (!content_type(item->type) && !item->fallback_content) {
+        if (!content_type(item->type) && !item->fallback_content && (v3 || item->type!="application/x-dtbook+xml")) {
             if (item->type==ncx || item->type==css)
                 err("OPF-042","This media type cannot appear in the spine.",ref.pos);
             else if (item->type!="text/html")

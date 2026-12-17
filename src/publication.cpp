@@ -46,13 +46,17 @@ void viewport(Context c,const Summary& d) {
         else s=trim(s.substr(end+1));
         if (field.empty()) continue;
         auto eq=field.find('=');
-        if (eq==View::npos || !eq) {c.err("HTM-047","Expected a viewport name=value pair.",at);return;}
+        if (eq==View::npos || !eq) {
+            if (field=="width" || field=="height") {c.err("HTM-047","Expected a viewport name=value pair.",at);return;}
+            continue;
+        }
         auto name=trim(field.substr(0,eq)), value=trim(field.substr(eq+1));
         if (name!="width" && name!="height") continue;
         auto& seen=name=="width" ? width : height;
         if (seen) c.err("HTM_059","Repeated viewport dimension "+quote(name)+".",at);
         seen=true;
         if ((name=="width" && value=="device-width") || (name=="height" && value=="device-height")) continue;
+        if (value.empty() && field.ends_with('=') && d.viewport.ends_with('=')) {c.err("HTM-047","Incomplete viewport dimension.",at);continue;}
         bool good=true, dot=false, nonzero=false;
         for (char x:value) {
             if (x=='.' && !dot) {dot=true;continue;}
@@ -119,6 +123,7 @@ struct Publication {
             }
         }
         auto doc=std::make_shared<Summary>();
+        doc->v3=v3;
         analyze(item,v3,*doc,packed);
         if (eligible && doc->issues.empty())
             retain(item,{std::string(*packed),item.type,e.size,e.crc,e.method,v3,nav,doc});
@@ -167,7 +172,7 @@ struct Publication {
                 else if (!content_type(target->type)) pkg.err("OPF-032","The guide must link to content documents.",link.pos);
                 if (!zip.find(link.path)) pkg.err("RSC-007","Missing guide resource "+quote(link.path)+".",link.pos);
             } else {
-                if (target) pkg.err("OPF-067","Resource is both a metadata link and a manifest item.",link.pos);
+                if (target && !link.embedded) pkg.err("OPF-067","Resource is both a metadata link and a manifest item.",link.pos);
                 if (!zip.find(link.path)) pkg.warn("RSC-007w","Linked metadata resource is missing.",link.pos);
             }
         }
@@ -208,7 +213,7 @@ bool hyperlink(Role role) {
            role==Role::page || role==Role::landmark;
 }
 bool allowed_remote(Role role,View type) {
-    return role==Role::media || role==Role::source || role==Role::overlay_audio ||
+    return role==Role::media || role==Role::video || role==Role::video_source || role==Role::audio_source || role==Role::overlay_audio ||
            role==Role::font || (role==Role::object && (type.starts_with("audio/") || type.starts_with("video/")));
 }
 bool supported(View mime) {
@@ -258,6 +263,12 @@ void Publication::graph(Package& book) {
         if (!doc.base.empty()) base=resolve(c,{},item.path,doc.base,book.v3);
         View origin=doc.base.empty() ? View(item.path) : View(base.path);
         std::array<std::pair<u32,u32>,2> last{};
+        std::unordered_set<u32> audio_groups;
+        for (const auto& ref:doc.refs) if (ref.role==Role::audio_source) {
+            auto dest=resolve(c,ref.pos,origin,ref.url,book.v3);
+            auto resource=book.find(dest.path);
+            if (resource && (supported(resource->type) || resource->fallback_core)) audio_groups.insert(ref.group);
+        }
         for (const auto& r:doc.refs) {
             auto target=resolve(c,r.pos,origin,r.url,book.v3);
             if (target.scheme==Scheme::invalid) continue;
@@ -270,6 +281,7 @@ void Publication::graph(Package& book) {
                 else if (role==Role::image && !supported(type)) c.err("RSC-032","Missing fallback for data URL.",r.pos);
                 continue;
             }
+            if (target.path==book.path && target.fragment.starts_with("epubcfi(")) continue;
             auto dest=book.find(target.path);
             if (!target.local()) {
                 if (link) {
@@ -283,11 +295,12 @@ void Publication::graph(Package& book) {
                     }
                     continue;
                 }
-                actual|=Remote;
                 if (!book.v3 || !allowed_remote(role,dest?View(dest->type):View(r.type))) {
                     c.err("RSC-006","This resource must be inside the EPUB: "+quote(r.url)+".",r.pos);
+                    if (item.properties&Remote) actual|=Remote;
                     continue;
                 }
+                actual|=Remote;
             }
             if (!dest) {
                 if (target.local() && !zip.find(target.path))
@@ -297,8 +310,10 @@ void Publication::graph(Package& book) {
             }
             auto type=View(dest->type);
             View mime=trim(type.substr(0,type.find(';')));
+            if (mime==svg && role==Role::image && (item.properties&InlineSvg)) actual|=InlineSvg;
+            if (role==Role::region && !dest->fixed) c.err("NAV-009","Region navigation requires fixed layout.",r.pos);
             if (link || role==Role::search) {
-                if (!content_type(mime) && !dest->fallback_content && mime!="text/html")
+                if (!content_type(mime) && !dest->fallback_content && mime!="text/html" && (book.v3 || mime!="application/x-dtbook+xml"))
                     c.err(role==Role::search ? "RSC-021" : "RSC-010","Link target is not a content document.",r.pos);
                 else if (dest->order==missing && dest!=&item && !(dest->properties&Nav))
                     c.err("RSC-011","Linked document is outside the spine: "+quote(target.path)+".",r.pos);
@@ -307,13 +322,9 @@ void Publication::graph(Package& book) {
             if (!r.type.empty() && trim(View(r.type).substr(0,r.type.find(';')))!=mime && role!=Role::script)
                 c.warn("OPF-013","Referenced media type differs from the manifest.",r.pos);
             if (role==Role::script && !javascript(mime)) c.err("RSC-034","Scripts require JavaScript media types.",r.pos);
-            if (role==Role::sheet || role==Role::import) {
-                if (target.has_hash) c.err("RSC-013","Stylesheet URL has a fragment.",r.pos);
-                if (mime!=css) c.err("RSC-010","Expected a text/css resource.",r.pos);
-            }
+            if (role==Role::import && mime!=css) c.err("RSC-010","A CSS import must target another stylesheet.",r.pos);
             if (role==Role::image && mime!=svg && target.has_hash)
                 c.warn("RSC-009","Fragment on a non-SVG image.",r.pos);
-            if (role==Role::use && !target.has_hash) c.err("RSC-015","SVG use needs a fragment.",r.pos);
             if (role==Role::overlay_audio) {
                 if (!supported(type) || !mime.starts_with("audio/")) c.err("MED-005","Unsupported overlay audio.",r.pos);
                 if (target.has_hash) c.err("MED-014","Overlay audio cannot use URL fragments.",r.pos);
@@ -326,7 +337,10 @@ void Publication::graph(Package& book) {
             }
             if (!dest->fallback_core && !r.fallback) {
                 bool image=role==Role::image || role==Role::poster || role==Role::background;
-                bool embedded=role==Role::object || role==Role::media || role==Role::source || role==Role::frame;
+                bool embedded=role==Role::object || role==Role::media || role==Role::frame ||
+                    (role==Role::audio_source && !audio_groups.contains(r.group));
+                if (role==Role::picture_image && !supported(type)) c.err("MED-003","Use a core image type as picture fallback.",r.pos);
+                if (role==Role::picture_source && !supported(type) && r.type.empty()) c.err("MED_007","Declare the source type for a foreign picture resource.",r.pos);
                 if ((image && (!supported(type) || !mime.starts_with("image/"))) ||
                     (embedded && !supported(type) && !mime.starts_with("video/")))
                     c.err("RSC-032","No usable fallback for "+quote(dest->path)+".",r.pos);
@@ -335,7 +349,7 @@ void Publication::graph(Package& book) {
             if (!target.fragment.empty() && dest->doc && dest->doc->parsed && xml_type(type)) {
                 View frag=target.fragment;
                 bool cfi=frag.starts_with("epubcfi(");
-                bool svg_view=type==svg && (frag.starts_with("svgView(") || frag.starts_with("xywh="));
+                bool svg_view=(type==svg && frag.starts_with("svgView(")) || frag.starts_with("xywh=");
                 if (role==Role::overlay_text && (cfi || (!ncname(frag) && !svg_view))) {
                     c.warn(type==svg ? "MED_018" : "MED_017","Unsupported overlay fragment.",r.pos);
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {
