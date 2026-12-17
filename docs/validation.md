@@ -1,0 +1,104 @@
+# What a validation result covers
+
+Use EPUBLint while editing or before handing off an export. A clean report
+means the implemented checks found no errors. It cannot establish that a
+publication meets every rule in [EPUB 3.3](https://www.w3.org/TR/epub-33/)
+or that a particular store or reading system will accept it. Use the
+[official checker](https://www.w3.org/publishing/epubcheck/) for a final
+conformance check.
+
+## How to read a finding
+
+A typical broken link produces `RSC-012` at the element containing the link.
+Check the target spelling, the case of its filename and the ID in the target
+document. Fix malformed XML first. If parsing stopped early, the validator
+may have only a partial picture of a document.
+
+| Signal | Interpretation |
+| --- | --- |
+| Warning | The validator found a potential problem. Warnings alone allow a successful exit. |
+| Error | A rule failed. The validator can often continue checking the rest of the publication. |
+| Fatal | A resource or the book could not be checked completely. A fatal finding counts as a rejection. |
+| `LINT-001` | A resource or processing limit was reached. Treat the check as incomplete. |
+| `LINT-002` | The input was unavailable or unreadable. The CLI returns 2. |
+| `LINT-101`, `LINT-102` | An unrecognized font or media header merits inspection. |
+
+The [embedding guide](embedding.md) covers return codes, JSON and ownership.
+Compare severity and ID when tracking regressions. Some rules share the
+same [EPUBCheck message ID](https://www.w3.org/publishing/epubcheck/docs/messages/),
+especially `RSC-005` for markup errors. Position and message explain the
+specific problem.
+
+## Coverage by layer
+
+| Layer | Where to look | Scope and boundaries |
+| --- | --- | --- |
+| Archive | [archive.cpp](../src/archive.cpp) | Stored and Deflate members, selected ZIP64 records, data descriptors, entry boundaries, local and central headers, mimetype, duplicate paths, Unicode normalization, case collisions, size and CRC. Split and ZIP-encrypted archives are unsupported. |
+| Container | [container.cpp](../src/container.cpp) | Rootfiles, selected rendition metadata, mapping, signatures and encryption markup. No cryptographic signature verification or content decryption. |
+| Package | [package.cpp](../src/package.cpp), [metadata.cpp](../src/metadata.cpp) | Metadata, identifiers, dates, languages, refinements, manifest, fallback chains, spine references and selected collection and profile rules. Coverage of extension vocabularies and profiles is partial. |
+| XML | [xml.cpp](../src/xml.cpp) | Expat reports well-formedness and namespace errors. The validator checks encoding and selected document types and limits entity handling. It does not fetch external DTDs. |
+| XHTML | [rules.hpp](../src/rules.hpp), [attributes.hpp](../src/attributes.hpp), [content.cpp](../src/content.cpp) | Element placement, versioned attribute applicability, selected values, duplicate IDs, links, image sources, tables, navigation and selected ARIA rules. No full HTML schema, browser interpretation or accessibility audit. |
+| SVG, MathML, NCX and SMIL | [content.cpp](../src/content.cpp) | Selected roots, namespaces, properties, references, labels, overlay timing and structure. No complete grammar for these languages. |
+| CSS | [css.cpp](../src/css.cpp) | Token boundaries, comments, escapes, delimiters, selected rule and declaration structure, imports and URL references. No full property or value grammar, cascade or layout engine. |
+| Media | [publication.cpp](../src/publication.cpp) | Selected signatures and manifest types. ZIP integrity is checked separately. A matching signature cannot establish that every frame, glyph or pixel will decode. |
+| Links | [url.cpp](../src/url.cpp), [publication.cpp](../src/publication.cpp) | Resolve local paths and fragments, check manifest and spine relationships, declared features, supported fallbacks and remote resource rules. No network access or complete EPUB CFI interpretation. |
+
+### A table example
+
+The HTML [table model](https://html.spec.whatwg.org/multipage/tables.html#attr-tdth-colspan)
+allows `colspan` on `td` and `th`. For example, this EPUB 3 XHTML fragment
+has a header spanning two columns.
+
+```xml
+<table>
+  <tr><th id="group" colspan="2">Group</th></tr>
+  <tr><td headers="group">A</td><td headers="group">B</td></tr>
+</table>
+```
+
+On `<p colspan="3">Text</p>`, the attribute is misplaced and EPUBLint emits
+`RSC-005`. The rule table distinguishes `td` from `th` even though both are
+cells. For EPUB 3, the engine also checks the integer bounds on spans and
+resolves `headers` to header cells in the same table. It does not build a
+full two-dimensional grid to test every possible overlap.
+
+## Processing limits
+
+These are implementation limits for a single check. A file can exceed one
+without violating the EPUB specification. MiB and GiB use powers of 1024.
+
+| Resource | Limit |
+| --- | ---: |
+| Input archive | 4 GiB |
+| Central directory | 16 MiB and 65,535 entries |
+| Entry | 257 MiB packed, 256 MiB expanded |
+| Total expanded entries | 2 GiB |
+| Manifest resource work across renditions | 2 GiB |
+| Rootfiles | 16 |
+| Container, encryption or signatures XML | 4 MiB each |
+| Package document | 8 MiB |
+| Individual collected metadata text value | 1 MiB |
+| Other XML document | 64 MiB |
+| XML nesting and attributes | 256 levels, 256 attributes per element |
+| Stylesheet and embedded style block | 8 MiB and 4 MiB respectively |
+| CSS blocks and function delimiters | 128 levels each |
+| Archive path, ordinary URL, document base, viewport value or NCX identifier | 8,192 bytes |
+| Accounted metadata, identifiers and references | 500,000 records and 48 MiB of charged data |
+| Retained finding details | 1,000 per report |
+
+The report still counts findings after the detail limit. JSON then includes
+`checker.messagesTruncated`. Report paths and messages are also bounded.
+Keep reports private because they can contain filenames and text from an
+input.
+
+An editing session admits selected clean resources up to 512 KiB packed.
+It uses an estimated 16 MiB budget per generation for compressed bytes,
+summaries and overhead. Previous and replacement entries can coexist during
+a check. These budgets cover specific data structures. Process RSS also
+includes the parser, allocator, application, open reports and concurrent
+checks.
+
+For a service accepting untrusted uploads, use a worker process with
+host-enforced memory and time limits. Keep input bytes immutable until the
+call returns. Choose the worker count to fit the available memory and free
+reports promptly.

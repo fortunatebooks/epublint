@@ -21,10 +21,19 @@ verdicts from the EPUBCheck and W3C test repositories and **44 of 45** IDPF
 samples. Across all 732 inputs, both tools reported the same diagnostic
 IDs and severities on 711 inputs and the same counts on 698.
 
-On the 687 EPUBCheck and W3C inputs, median time for a fresh CLI process
-was **2.27 ms** for EPUBLint and **6.32 ms** for epubveri 0.58.0. Median
-peak memory was **1.91 MiB** and **6.66 MiB** respectively. EPUBLint was
-faster on 666 inputs and used less memory on all 687 on the test Mac.
+We ran both CLIs in fresh processes three times per book on an Apple M2.
+The table shows medians across the books in each group.
+
+| Inputs | EPUBLint time | epubveri 0.58.0 time | EPUBLint peak RSS | epubveri peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| 687 EPUBCheck and W3C inputs | 2.66 ms | 7.12 ms | 1.92 MiB | 6.66 MiB |
+| 45 IDPF samples | 7.89 ms | 18.59 ms | 3.06 MiB | 10.53 MiB |
+| 654 additional local EPUBs | 7.00 ms | 30.28 ms | 2.85 MiB | 10.98 MiB |
+
+EPUBLint was faster on **1,354 of 1,386** inputs and used less peak memory
+on all 1,386 in this run. The tools differ in rule coverage. In an in-memory
+editing test, changing one chapter in a generated 100-chapter book took
+**0.345 ms** with a session and **6.74 ms** with a fresh check.
 
 See [results and reproduction instructions](docs/results.md) for the
 source snapshots, methodology, exceptions and single-chapter edit timings.
@@ -136,7 +145,8 @@ where a check corresponds to one of them. `LINT-` IDs describe local checks
 or operational limits. There is no general RELAX NG, XPath or Schematron
 interpreter. The HTML, CSS, media, accessibility and profile rules are
 partial. EPUBLint does not render pages, execute scripts, fetch URLs, decrypt
-protected content or certify accessibility.
+protected content or certify accessibility. The [coverage guide](docs/validation.md)
+explains the rules, report semantics and resource limits.
 
 ## Why it works this way
 
@@ -220,7 +230,8 @@ reports are never required to build the project.
   stateless and incremental library calls on the same inputs.
 * [Editor benchmark](tools/session_benchmark.py) alternates revisions of a
   synthetic 100-chapter book and checks the cached report against a fresh one.
-* [EPUBCheck harness](tools/Oracle.java) keeps a JVM alive across a corpus.
+* [Batch benchmark](tools/batch_benchmark.py) measures native calls alongside
+  checks in a warmed JVM using the [EPUBCheck harness](tools/Oracle.java).
   [compare.py](tools/compare.py) compares verdicts, diagnostic sets and counts.
   [pack.py](tools/pack.py) packages expanded test trees.
 

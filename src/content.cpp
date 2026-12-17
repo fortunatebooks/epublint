@@ -168,7 +168,7 @@ struct DocumentReader final : Visitor {
                 if (key.uri==ns_xml) xml_lang=v;
                 else if (key.uri.empty()) lang=v;
             } else if (k=="style" && key.uri.empty()) check_css(doc,path,v,pos(),true);
-            else if (k=="base" && key.uri==ns_xml && depth==1) doc.base=v;
+            else if (k=="base" && key.uri==ns_xml && depth==1) doc.save(doc.base,v);
             else if (k=="type" && key.uri==ns_epub) {
                 if (!v3) syntax("epub:type is an EPUB 3 attribute.");
                 if (trim(v).empty()) syntax("Expected a nonempty semantic term in epub:type.");
@@ -377,14 +377,14 @@ struct DocumentReader final : Visitor {
             if (a.contains("href")) {
                 if (!doc.base.empty()) syntax("Only one base URL is allowed.");
                 else {
-                    doc.base=a.get("href");
+                    doc.save(doc.base,a.get("href"));
                     doc.base_from=doc.refs.size();
                 }
             }
             break;
         case Meta:
             if (ieq(a.get("name"),"viewport") && !doc.viewports++) {
-                doc.viewport=a.get("content"); doc.viewport_pos=pos();
+                doc.save(doc.viewport,a.get("content")); doc.viewport_pos=pos();
             }
             break;
         case Time:
@@ -480,7 +480,7 @@ struct DocumentReader final : Visitor {
             ref(required(a,"src"),Role::ncx_link);
         } else if (tag=="meta" && a.get("name")=="dtb:uid") {
             auto uid=required(a,"content");
-            doc.ncx_uid=trim(uid);
+            doc.save(doc.ncx_uid,trim(uid));
         }
     }
     void overlay(View tag,Attrs a,Frame& parent,Frame& f) {

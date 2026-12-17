@@ -1,6 +1,7 @@
 # Validation and performance results
 
-Measured on 17 December 2026 with a Release build of EPUBLint 0.1.0, link-time
+Measured on 17 December 2026 with a Release build of [EPUBLint 0.1.0 at
+`e8a6f5e`](https://github.com/fortunatebooks/epublint/commit/e8a6f5e6be5a836eb4eeb0b7ac39ecdf0e4ddbbc), link-time
 optimization enabled, Apple Clang 21, Apple M2, 8 GB RAM and macOS 26.5.2.
 These are development measurements. We used the inputs to find and fix bugs.
 They cannot estimate accuracy on unseen books.
@@ -39,33 +40,62 @@ outside the public test data and unavailable for reproduction.
 
 ## Fresh command-line processes
 
-The paired benchmark ran EPUBLint and the separately installed
-epubveri 0.58.0+b1bf131 three times apiece on each of the 687 EPUBCheck and
-W3C inputs. Both wrote JSON to the null device. Each measurement includes
-process startup, file access, validation, reporting and exit. A seeded shuffle
-changes the order of the books and tools. The OS file cache stays warm.
+Each cell lists **EPUBLint / epubveri**. We ran EPUBLint and the separately
+installed epubveri 0.58.0+b1bf131 three times each per input, for 8,316 timed
+process launches. The three input groups ran separately. Both commands
+wrote JSON to the null device. Times include startup, file access, validation,
+reporting and exit. A seeded shuffle changes the order of books and tools.
+The OS file cache was left enabled.
 
-| Input group | Validator | Median time | p95 time | Median peak RSS | p95 peak RSS |
-| --- | --- | ---: | ---: | ---: | ---: |
-| All 687 | EPUBLint | 2.269 ms | 4.236 ms | 1.906 MiB | 2.500 MiB |
-| All 687 | epubveri | 6.316 ms | 9.746 ms | 6.656 MiB | 8.109 MiB |
-| Same verdict, 667 | EPUBLint | 2.268 ms | 4.427 ms | 1.906 MiB | 2.500 MiB |
-| Same verdict, 667 | epubveri | 6.319 ms | 9.783 ms | 6.656 MiB | 8.141 MiB |
-| Both accepted, 407 | EPUBLint | 2.312 ms | 14.130 ms | 1.906 MiB | 2.516 MiB |
-| Both accepted, 407 | epubveri | 6.689 ms | 10.332 ms | 6.672 MiB | 10.828 MiB |
+| Inputs | Books | Median ms | p95 ms | Median peak MiB | p95 peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| EPUBCheck and W3C | 687 | 2.657 / 7.121 | 5.427 / 11.247 | 1.922 / 6.656 | 2.484 / 8.094 |
+| EPUBCheck and W3C, same verdict | 667 | 2.654 / 7.121 | 5.640 / 11.280 | 1.922 / 6.656 | 2.484 / 8.109 |
+| EPUBCheck and W3C, both accepted | 407 | 2.693 / 7.601 | 11.723 / 11.662 | 1.922 / 6.688 | 2.500 / 10.703 |
+| IDPF | 45 | 7.891 / 18.587 | 81.754 / 328.848 | 3.062 / 10.531 | 6.828 / 38.938 |
+| IDPF, both accepted | 40 | 6.687 / 18.524 | 81.754 / 328.848 | 3.039 / 10.375 | 6.828 / 38.938 |
+| Local | 654 | 6.997 / 30.281 | 33.485 / 151.291 | 2.852 / 10.984 | 5.891 / 22.781 |
+| Local, same verdict | 545 | 6.245 / 27.099 | 27.758 / 145.300 | 2.672 / 10.406 | 5.562 / 20.312 |
+| Local, both accepted | 264 | 6.868 / 40.043 | 27.904 / 159.544 | 3.141 / 11.203 | 5.891 / 20.312 |
 
-The table uses the median of three runs per book, then the median and
-nearest-rank 95th percentile across books. Peak resident set size (RSS)
-comes from `wait4` for each individual process. EPUBLint was faster on
-666 of 687 inputs and used less peak memory on all 687. It was slower on
-21 inputs, and its p95 time was higher on the subset both validators
-accepted. The tools have different coverage. The results apply to these
-versions, inputs and machine.
+For each book we used the median of three runs. The table shows medians
+and nearest-rank 95th percentiles across those per-book values. Peak
+resident set size (RSS) comes from `wait4` for each child process.
+
+* EPUBLint used less peak memory on all 1,386 inputs. It was faster on 664
+  of 687 EPUBCheck and W3C inputs, 40 of 45 IDPF samples and 650 of 654
+  local EPUBs.
+* The same-verdict rows keep only inputs where both processes agreed on
+  acceptance or rejection. Both tools agreed on all IDPF verdicts. The
+  both-accepted rows include books with warnings.
+* EPUBLint took longer on 32 inputs. Its p95 time was slightly higher
+  on the 407 EPUBCheck and W3C inputs both tools accepted. Large compressed
+  media can be expensive because EPUBLint consumes the whole stream for CRC
+  verification. The validators implement different rule sets. Results
+  depend on hardware, background load and book mix.
+
+## Batch checks with a warm JVM
+
+A separate run measured the 732 public inputs in one shuffled order with
+both libraries. Each process first checked 20 inputs for warmup. We excluded
+those calls from the results and then timed one pass through all inputs.
+
+| Validator | Median | p95 | Sum of timed calls |
+| --- | ---: | ---: | ---: |
+| EPUBLint | 0.221 ms | 10.546 ms | 1.856 s |
+| EPUBCheck 5.4.0 | 6.373 ms | 92.038 ms | 20.668 s |
+
+EPUBCheck ran first in a single JVM. The harness constructed an `EpubCheck`
+and a report per file and collected IDs and severities. The native run
+called `epublint_validate_file` without a session for each file. Neither
+timing includes process startup, JSON serialization or printing. Both
+include file access. The filesystem cache was left enabled. The two runs
+agreed on 731 verdicts.
 
 ## Consistency across validation modes
 
-Across the 732 public and 654 local inputs, **4,158 complete JSON report
-comparisons matched byte for byte**. For each book we used a batch CLI
+Across the 732 public and 654 local inputs, **4,158 JSON report comparisons
+matched byte for byte**, including the totals and any detail truncation. For each book we used a batch CLI
 report as the reference and compared three library calls against it. The
 first validated bytes without a session. The second used bytes with an
 editing session carried over from the previous book. The third opened the
@@ -82,8 +112,8 @@ exports 101 times and compared every JSON report with a fresh validation.
 
 | Mode | Median | 95th percentile |
 | --- | ---: | ---: |
-| Stateless, in memory | 6.702 ms | 7.116 ms |
-| One chapter changed, in memory | 0.338 ms | 0.378 ms |
+| Stateless, in memory | 6.740 ms | 7.264 ms |
+| One chapter changed, in memory | 0.345 ms | 0.409 ms |
 
 Each edit reused 101 summaries, covering the 99 unchanged chapters, navigation
 and stylesheet. The container, package and cross-document checks still ran.
@@ -159,7 +189,7 @@ python3 tools/benchmark.py --epublint build/epublint --epubveri epubveri \
 
 The optional `--require-win` gate checks median and p95 time and RSS on the
 full set and the same-verdict subset. The both-accepted subset is also
-reported.
+reported. Repeat with `$work/idpf.paths` to time the samples separately.
 
 To [check the library and CLI](../tools/check_modes.py) on all 732 public
 inputs, run the following commands. This driver loads one book's bytes at
@@ -169,6 +199,14 @@ a time and checks the output of the same build in each mode.
 cat "$work/checks.paths" "$work/idpf.paths" > "$work/all.paths"
 python3 tools/check_modes.py --epublint build/epublint \
     --library build/libepublint.dylib --paths "$work/all.paths"
+```
+
+To [compare the long-lived processes](../tools/batch_benchmark.py) with the
+same public inputs and compiled Java harness, run the following command.
+
+```sh
+python3 tools/batch_benchmark.py --library build/libepublint.dylib \
+    --classes build/oracle --jar "$JAR" --paths "$work/all.paths" --warmup 20 --seed 2026
 ```
 
 Keep lists, archives and individual reports outside version control.

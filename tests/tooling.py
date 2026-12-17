@@ -8,6 +8,7 @@ import unittest
 from books import CHAPTER, book, changed, pack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import batch_benchmark
 import benchmark
 import check_modes
 import compare
@@ -61,7 +62,13 @@ class ToolingTest(unittest.TestCase):
                 path = Path(temp) / f"draft {n}.epub"
                 path.write_bytes(pack(data))
                 paths.append(str(path))
-            stats = check_modes.compare_modes(cli, check_modes.Library(library), paths, jobs=1)
+            lib = check_modes.Library(library)
+            stats = check_modes.compare_modes(cli, lib, paths, jobs=1)
+            times, failures = batch_benchmark.measure_native(lib, paths)
+            self.assertEqual(failures, [False, True, False, False])
+            self.assertEqual(len(times), 4)
+            self.assertEqual(batch_benchmark.summarize([1000000, 3000000]),
+                             {"median_ms": 2.0, "p95_ms": 3.0, "total_s": 0.004})
             self.assertEqual(stats["reports_compared"], 12)
             self.assertEqual(stats["repeated_books_with_hits"], 4)
             reports = compare.read_reports(cli, paths, False)

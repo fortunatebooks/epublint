@@ -32,6 +32,11 @@ struct Summary : Log {
     bool index=false, index_entries=false, microdata=false, rdfa=false;
     bool untyped_nav=false, region=false, bad_region=false;
     Budget cost;
+    void save(std::string& slot, View text) {
+        if (text.size()>max_token) limit("Resource metadata value exceeds 8192 bytes.");
+        cost.charge(text.size());
+        slot=text;
+    }
     void ref(View url, Pos pos, Role role, View type={}, bool fallback=false) {
         // Data URLs can be megabytes long. Only the scheme and media type are useful.
         url=trim(url);
