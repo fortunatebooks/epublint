@@ -71,3 +71,34 @@ def pack(data, *, compress_mime=False, force_zip64=False):
 def changed(data, name, old, new):
     assert old in data[name], (name, old)
     return {**data, name: data[name].replace(old, new, 1)}
+
+
+def novel(chapters=100, paragraphs=60):
+    """Two related exports. All prose is generated from fixed placeholder words."""
+    data = book()
+    del data[CHAPTER]
+    manifest, spine, nav = [], [], []
+    vocabulary = ("sample text alpha beta gamma delta epsilon theta iota kappa lambda "
+                  "mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega").split()
+    from random import Random
+    rng = Random(2026)
+    for i in range(1, chapters + 1):
+        href = f"text/chapter-{i}.xhtml"
+        manifest.append(f'<item id="chapter-{i}" href="{href}" media-type="application/xhtml+xml"/>')
+        spine.append(f'<itemref idref="chapter-{i}"/>')
+        nav.append(f'<li><a href="{href}#start">Chapter {i}</a></li>')
+        body = [f'<h1 id="start">Chapter {i}</h1>']
+        for p in range(paragraphs):
+            words = " ".join(rng.choices(vocabulary, k=36))
+            body.append(f'<p class="prose">{p + 1}. {words}. 文本. مرحبًا.</p>')
+        if i < chapters:
+            body.append(f'<p><a href="chapter-{i + 1}.xhtml#start">Next</a></p>')
+        data["EPUB/" + href] = page("\n".join(body), '<link rel="stylesheet" href="../style.css"/>')
+    data[OPF] = data[OPF].replace('<item id="ch" href="text/chapter.xhtml" media-type="application/xhtml+xml"/>',
+                                  "\n".join(manifest)).replace('<itemref idref="ch"/>', "\n".join(spine))
+    data[NAV] = page('<nav epub:type="toc"><ol>' + "\n".join(nav) + '</ol></nav>')
+    data[STYLE] = ".prose {margin:0}\n" + "".join(
+        f".sample-{i} {{ color: #123456; margin-top: {i % 10}px; }}\n" for i in range(2048))
+    target = f"EPUB/text/chapter-{min(37, chapters)}.xhtml"
+    edit = changed(data, target, 'class="prose">1.', 'class="prose">1. Revised.')
+    return data, edit
