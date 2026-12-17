@@ -144,19 +144,23 @@ protected content or certify accessibility.
 each resource an offset, size and compression method. Local headers and
 entry boundaries are checked before normal content processing. Memory input
 can be borrowed directly. File input uses reusable read buffers so a large
-illustrated book does not have to be resident at once.
+illustrated book does not have to be resident at once. When the ZIP directory
+search reads the entire file, subsequent reads borrow those same bytes.
 
 **Keep small resources fast and large resources bounded.** Stored entries
 can pass straight to a consumer. For common Deflate members up to 2 MiB the
 engine uses libdeflate and reuses its output buffer. It can extend that path
-to compressible members up to 6 MiB when packed and unpacked data fit within
-9 MiB together. Other Deflate streams go through zlib in 64 KiB blocks.
-Only the first bytes are needed for binary signature
-checks, but the stream is still consumed to check its size and CRC. This
+to compressible members up to 6 MiB with at most 3 MiB of packed data. The
+two buffers grow independently and never need their old contents copied
+on growth. Other Deflate streams go through zlib in 64 KiB blocks. Binary
+signature checks only need the first bytes, but the engine consumes the
+stream to check its size and CRC. This
 costs time on some image- and font-heavy books.
 
 **Compile known rules.** The HTML vocabulary and attribute sets become
-lookup tables at compile time. Element flags carry ancestor constraints
+lookup tables at compile time. Each element has an index, even if it shares
+structural rules with other elements. Versioned bit masks allow `colspan`
+on `th` and `td` and reject it on `p`. Element flags carry ancestor constraints
 through the XML event stream. Native functions handle metadata cardinality,
 layout and the relationships between documents. The compiler does this work
 once, with no schema initialization on each invocation.

@@ -2,6 +2,7 @@
 #include <libdeflate.h>
 #include <utf8proc.h>
 #include <zlib.h>
+#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <numeric>
@@ -79,20 +80,27 @@ void check_path(Context c) {
     }
 }
 constexpr size_t slab = 64 * KiB;
-// A larger contiguous decode still fits the working set of most editing workloads.
-constexpr size_t direct = 2 * MiB;
+// Independent caps keep the two reusable payload buffers within 9 MiB even
+// when the largest packed and expanded members are different entries.
 bool contiguous(const Entry& e) {
     if (!e.method) return e.size<=slab;
-    return (e.size<=direct && e.packed<=direct+KiB) ||
-           (e.size<=6*MiB && e.size+e.packed<=9*MiB && e.packed*5ULL<=e.size*3ULL);
-}
-// Both callers fill the entire requested length. Keep the previous high water
-// mark to avoid reinitializing memory on every small/large chapter transition.
-void ensure(std::string& buffer,size_t length) {
-    if (buffer.size()>=length) return;
-    buffer.resize(length);
+    return e.size<=6*MiB && e.packed<=3*MiB &&
+           (e.size<=2*MiB || e.packed*20ULL<=e.size*19ULL);
 }
 } // namespace
+
+char* Scratch::acquire(size_t length) {
+    // An empty deflated member still needs a valid output pointer.
+    if (!bytes_ || length>capacity_) {
+        constexpr size_t chunk=64*KiB;
+        auto capacity=length<chunk ? std::bit_ceil(std::max<size_t>(length,64))
+                                   : ((length+chunk-1)/chunk)*chunk;
+        bytes_.reset();
+        bytes_=std::make_unique_for_overwrite<char[]>(capacity);
+        capacity_=capacity;
+    }
+    return bytes_.get();
+}
 
 void normalize_path(std::string& s) {
     if (std::all_of(s.begin(),s.end(),[](unsigned char c){return c<128;})) return;
@@ -117,21 +125,30 @@ Input::Input(const char* path) {
     if (!file_) throw Stop{"LINT-002","Could not open the input file."};
     length_ = std::filesystem::file_size(file,ec);
     if (ec) throw Stop{"LINT-002","Could not determine input size."};
+    // The first directory search must read the last 65,557 bytes anyway.
+    // Reuse those bytes for small files instead of seeking through them again.
+    if (length_<=65535+22) {
+        data_=read(0,size_t(length_),small_);
+        file_.reset();
+    }
 }
-View Input::read(u64 offset, size_t length, std::string& scratch) {
+View Input::read(u64 offset, size_t length, Scratch& scratch) {
     bounds(offset,length,length_);
     if (!file_) return data_.substr(size_t(offset),length);
     if (!length) return {};
+    if (offset!=position_) {
 #ifdef _WIN32
-    if (_fseeki64(file_.get(),static_cast<__int64>(offset),SEEK_SET))
+        if (_fseeki64(file_.get(),static_cast<__int64>(offset),SEEK_SET))
 #else
-    if (fseeko(file_.get(),static_cast<off_t>(offset),SEEK_SET))
+        if (fseeko(file_.get(),static_cast<off_t>(offset),SEEK_SET))
 #endif
-        throw Stop{"LINT-002","Cannot seek in the input file."};
-    ensure(scratch,length);
-    if (std::fread(scratch.data(),1,length,file_.get()) != length)
+            throw Stop{"LINT-002","Cannot seek in the input file."};
+    }
+    auto out=scratch.acquire(length);
+    if (std::fread(out,1,length,file_.get()) != length)
         throw Stop{"LINT-002","Short read. The input may have changed during validation."};
-    return View(scratch.data(),length);
+    position_=offset+length;
+    return View(out,length);
 }
 
 Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
@@ -182,7 +199,7 @@ void Archive::directory() {
     index_.reserve(size_t(count));
     Set paths;
     paths.reserve(size_t(count));
-    std::string buffer;
+    Scratch buffer;
     auto dir = file_.read(offset,size_t(length),buffer);
     u64 total = 0;
     for (u32 i=0; i<count; ++i) {
@@ -208,6 +225,7 @@ void Archive::directory() {
         if (flags & (1u|32u|64u|8192u)) throw Stop{"PKG-015","Encrypted or patched ZIP entry.",std::string(path)};
         if (method!=0 && method!=8) throw Stop{"PKG-015","Only Store and Deflate are permitted.",std::string(path)};
         if (method==0 && compressed!=size) bad("Stored file has inconsistent sizes.",path);
+        if (method==8 && !compressed) bad("Missing Deflate stream.",path);
         if (path.ends_with('/') && size) bad("Directory contains file data.",path);
         entries_.push_back({std::string(path),at,offset,u32(size),u32(compressed),le32(dir,16),
                             uint16_t(flags),uint16_t(method)});
@@ -238,8 +256,9 @@ void Archive::locals() {
     for (size_t j=0;j<order.size();++j) {
         auto& e = entries_[order[j]];
         u64 end = j+1<order.size() ? entries_[order[j+1]].local : e.start;
-        bounds(e.local,30,end);
-        auto head = file_.read(e.local,30,header_);
+        size_t header_size=30+e.path.size();
+        bounds(e.local,header_size,end);
+        auto head = file_.read(e.local,header_size,header_);
         if (le32(head,0)!=0x04034b50 || u16(head,6)!=e.flags || u16(head,8)!=e.method)
             bad("Local and central ZIP headers disagree.",e.path);
         u32 ver = u16(head,4), names = u16(head,26), extra = u16(head,28), crc = le32(head,14);
@@ -248,12 +267,12 @@ void Archive::locals() {
             Context{log_,e.path}.err("PKG-004","Invalid version needed to extract this ZIP entry.");
         e.start = e.local+30+names+extra;
         bounds(e.start,e.packed,end);
-        auto fields = file_.read(e.local+30,names+extra,header_);
-        if (fields.substr(0,names) != e.path) bad("Entry names differ between ZIP headers.",e.path);
+        if (names!=e.path.size() || head.substr(30)!=e.path) bad("Entry names differ between ZIP headers.",e.path);
+        auto fields = file_.read(e.local+header_size,extra,header_);
         u64 unused=0; u32 disk=0;
         // Streaming writers can set both sizes to zero and still announce
         // 64-bit descriptor fields through a ZIP64 extra block.
-        bool zip64=extended(fields.substr(names),expanded,packedSize,unused,disk);
+        bool zip64=extended(fields,expanded,packedSize,unused,disk);
         if (e.flags & 8u) {
             u64 descriptor = e.start+e.packed;
             size_t bytes = zip64 ? 20 : 12;
@@ -302,12 +321,12 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         else {
             if (!decoder_) decoder_.reset(libdeflate_alloc_decompressor());
             if (!decoder_) throw std::bad_alloc();
-            ensure(plain_,e.size);
+            auto output=plain_.acquire(e.size);
             size_t used=0, out=0;
-            if (libdeflate_deflate_decompress_ex(decoder_.get(),bytes.data(),bytes.size(),plain_.data(),
+            if (libdeflate_deflate_decompress_ex(decoder_.get(),bytes.data(),bytes.size(),output,
                 e.size,&used,&out)!=LIBDEFLATE_SUCCESS || used!=bytes.size() || out!=e.size)
                 bad("Damaged Deflate stream.",e.path);
-            send(View(plain_.data(),e.size));
+            send(View(output,e.size));
         }
     } else if (!e.method) {
         for (size_t i=0;i<e.size;i+=slab) {
@@ -318,7 +337,7 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         z_stream z{};
         if (inflateInit2(&z,-MAX_WBITS)!=Z_OK) throw std::bad_alloc();
         struct End { z_stream* z; ~End(){ inflateEnd(z); } } end{&z};
-        ensure(plain_,slab);
+        auto output=plain_.acquire(slab);
         size_t read = 0;
         for (;;) {
             if (z.avail_in==0 && read<e.packed) {
@@ -328,11 +347,11 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
                 z.avail_in=uInt(n);
                 read+=n;
             }
-            z.next_out=reinterpret_cast<Bytef*>(plain_.data());
+            z.next_out=reinterpret_cast<Bytef*>(output);
             z.avail_out=uInt(slab);
             int result=inflate(&z,Z_NO_FLUSH);
             if (result!=Z_OK && result!=Z_STREAM_END) bad("Damaged Deflate stream.",e.path);
-            if (z.avail_out!=slab) send(View(plain_).substr(0,slab-z.avail_out));
+            if (z.avail_out!=slab) send(View(output,slab-z.avail_out));
             if (result==Z_STREAM_END) break;
         }
         if (z.total_in!=e.packed) bad("Trailing bytes after Deflate stream.",e.path);

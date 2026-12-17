@@ -5,16 +5,25 @@
 
 struct libdeflate_decompressor;
 namespace lint {
+// No old contents are needed after a growth. Capacity, unlike string::size(),
+// never implies initialized bytes. Readers only expose the span they filled.
+class Scratch {
+    std::unique_ptr<char[]> bytes_;
+    size_t capacity_ = 0;
+public:
+    char* acquire(size_t length);
+};
 class Input {
     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr,&std::fclose};
+    Scratch small_;
     View data_;
-    u64 length_ = 0;
+    u64 length_ = 0, position_ = 0;
 public:
     explicit Input(const char* path);
     explicit Input(View data) : data_(data), length_(data.size()) {}
     u64 size() const { return length_; }
     // Valid until scratch is reused. For memory input this directly borrows the caller's bytes.
-    View read(u64 offset, size_t length, std::string& scratch);
+    View read(u64 offset, size_t length, Scratch& scratch);
 };
 struct Entry {
     std::string path;
@@ -28,7 +37,7 @@ class Archive {
     Log& log_;
     Map<u32> index_;
     std::vector<Entry> entries_;
-    std::string compressed_, plain_, header_;
+    Scratch compressed_, plain_, header_;
     struct ReleaseDecoder {
         void operator()(libdeflate_decompressor* p) const noexcept;
     };

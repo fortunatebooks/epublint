@@ -97,8 +97,26 @@ class ArchiveTest(unittest.TestCase):
         for row in self.reports(malformed):
             self.assertGreater(row["checker"]["nFatal"] + row["checker"]["nError"], 0)
 
+    def test_alternating_read_sizes(self):
+        # Include both sides of the ZIP tail window, zero-byte members and
+        # compressible data large enough to exercise both decode paths.
+        base = pack(book())
+        cases = []
+        rng = random.Random(5)
+        for size in [65557 - len(base), 65558 - len(base)]:
+            cases.append(base[:-2] + struct.pack("<H", size) + b"!" * size)
+        stream = io.BytesIO(base)
+        with zipfile.ZipFile(stream, "a", zipfile.ZIP_DEFLATED) as z:
+            for i, value in enumerate((b"", rng.randbytes(80000), b"small", b"x" * (4 * 1024 * 1024),
+                                       b"", rng.randbytes(100), b"y" * (7 * 1024 * 1024), b"end")):
+                z.writestr(f"payload-{i}.bin", value)
+        cases.append(stream.getvalue())
+        for row in self.reports(cases):
+            self.assertEqual(row["checker"]["nFatal"], 0)
+            self.assertNotIn("PKG-004", [msg["ID"] for msg in row["messages"]])
+
     def test_streaming_crc(self):
-        # Use both stored and deflated data larger than the direct decode threshold.
+        # Incompressible Deflate data exceeds the packed buffer limit.
         bulk = random.Random(2026).randbytes(3 * 1024 * 1024)
         for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             stream = io.BytesIO(pack(book()))
