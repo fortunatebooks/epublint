@@ -1,0 +1,15 @@
+/build*/
+/out/
+/.cache/
+/.vscode/
+/.idea/
+*.epub
+*.zip
+*.class
+*.log
+*.profraw
+*.profdata
+*.jsonl
+.env*
+.DS_Store
+__pycache__/
