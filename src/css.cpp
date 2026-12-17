@@ -220,13 +220,15 @@ public:
 
 void check_css(Summary& doc,View path,View source,Pos start,bool declarations) {
     Context c{doc,path};
+    bool has_bom=source.starts_with("\xff\xfe") || source.starts_with("\xfe\xff") ||
+                 source.starts_with("\xef\xbb\xbf");
     std::string converted;
     if (source.starts_with("\xff\xfe") || source.starts_with("\xfe\xff")) {
         c.warn("CSS-003","Prefer UTF-8 for stylesheets.",start);
         converted=from_utf16(source,source.starts_with("\xff\xfe")); source=converted;
     } else if (source.starts_with("\xef\xbb\xbf")) source.remove_prefix(3);
     if (!utf8(source)) {c.err("CSS-004","Invalid UTF-8 in stylesheet.",start);return;}
-    if (source.starts_with("@charset \"")) {
+    if (!has_bom && source.starts_with("@charset \"")) {
         auto t=source.substr(10);
         auto declared=t.substr(0,t.find('"'));
         if (!ieq(declared,"utf-8") && !ieq(declared,"utf-16") && !ieq(declared,"utf-16be") && !ieq(declared,"utf-16le"))

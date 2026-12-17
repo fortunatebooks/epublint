@@ -21,7 +21,7 @@ void bounds(u64 offset, u64 length, u64 total) {
 }
 
 // Expand only those ZIP64 fields whose original slots contain the sentinel.
-void extended(View extra, u64& size, u64& compressed, u64& offset, u32& disk) {
+bool extended(View extra, u64& size, u64& compressed, u64& offset, u32& disk) {
     while (extra.size() >= 4) {
         u32 id = u16(extra,0), n = u16(extra,2);
         extra.remove_prefix(4);
@@ -38,12 +38,13 @@ void extended(View extra, u64& size, u64& compressed, u64& offset, u32& disk) {
                 bounds(0,4,data.size());
                 disk = le32(data,0);
             }
-            return;
+            return true;
         }
         extra.remove_prefix(n);
     }
     if (size == UINT32_MAX || compressed == UINT32_MAX || offset == UINT32_MAX || disk == UINT16_MAX)
         bad("Missing ZIP64 extra field.");
+    return false;
 }
 
 std::string folded(View path) {
@@ -232,7 +233,6 @@ void Archive::locals() {
             bad("Local and central ZIP headers disagree.",e.path);
         u32 ver = u16(head,4), names = u16(head,26), extra = u16(head,28), crc = le32(head,14);
         u64 packedSize=le32(head,18), expanded=le32(head,22);
-        bool zip64 = packedSize==UINT32_MAX || expanded==UINT32_MAX;
         if (ver!=10 && ver!=20 && ver!=45)
             Context{log_,e.path}.err("PKG-004","Invalid version needed to extract this ZIP entry.");
         e.start = e.local+30+names+extra;
@@ -240,16 +240,24 @@ void Archive::locals() {
         auto fields = file_.read(e.local+30,names+extra,header_);
         if (fields.substr(0,names) != e.path) bad("Entry names differ between ZIP headers.",e.path);
         u64 unused=0; u32 disk=0;
-        extended(fields.substr(names),expanded,packedSize,unused,disk);
+        // Streaming writers can set both sizes to zero and still announce
+        // 64-bit descriptor fields through a ZIP64 extra block.
+        bool zip64=extended(fields.substr(names),expanded,packedSize,unused,disk);
         if (e.flags & 8u) {
             u64 descriptor = e.start+e.packed;
             size_t bytes = zip64 ? 20 : 12;
             bounds(descriptor,bytes,end);
             auto d = file_.read(descriptor,size_t(std::min<u64>(bytes+4,end-descriptor)),header_);
-            if (d.size()>=bytes+4 && le32(d,0)==0x08074b50) d.remove_prefix(4);
-            crc=le32(d,0);
-            packedSize=zip64 ? le64(d,4) : le32(d,4);
-            expanded=zip64 ? le64(d,12) : le32(d,8);
+            auto unpack=[&](View body){
+                crc=le32(body,0);
+                packedSize=zip64 ? le64(body,4) : le32(body,4);
+                expanded=zip64 ? le64(body,12) : le32(body,8);
+            };
+            unpack(d);
+            // The optional descriptor signature may itself be a valid CRC.
+            if (d.size()>=bytes+4 && crc==0x08074b50 &&
+                (crc!=e.crc || expanded!=e.size || packedSize!=e.packed))
+                unpack(d.substr(4));
         }
         if (crc!=e.crc || expanded!=e.size || packedSize!=e.packed)
             bad("Inconsistent ZIP entry size or CRC.",e.path);

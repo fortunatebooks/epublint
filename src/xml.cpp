@@ -1,4 +1,6 @@
 #include "xml.hpp"
+#include "entities.hpp"
+#include <utf8proc.h>
 #include <cstring>
 
 namespace lint {
@@ -8,6 +10,7 @@ struct Callbacks {
     Visitor& doc;
     std::exception_ptr pending;
     bool abort = false;
+    bool wide = false;
     size_t entities = 0;
     // No C++ exception may unwind through Expat. Finish consuming the entry for CRC.
     template<class F> static void invoke(void* opaque, F fn) noexcept {
@@ -37,28 +40,38 @@ struct Callbacks {
     static void XMLCALL instruction(void* p,const char* target,const char* data) {
         invoke(p,[&](Visitor& doc){doc.instruction(target,nullable(data));});
     }
+    static void utf16(Visitor& doc) {
+        if (doc.v3 && doc.media==xhtml)
+            doc.err("HTM_058","XHTML must be encoded as UTF-8.",{1,1});
+        else doc.warn("RSC-027","Use UTF-8 for XML resources.",{1,1});
+    }
     static void XMLCALL declaration(void* p,const char* version,const char* encoding,int) {
         invoke(p,[&](Visitor& doc){
             if (version && View(version)!="1.0") doc.err("HTM-001","Only XML 1.0 is supported.",doc.pos());
             if (!encoding || ieq(encoding,"utf-8")) return;
             if (ieq(encoding,"utf-16") || ieq(encoding,"utf-16be") || ieq(encoding,"utf-16le")) {
-                if (doc.v3 && doc.media==xhtml) doc.err("HTM-058","XHTML must be encoded as UTF-8.",doc.pos());
-                else doc.warn("RSC-027","Use UTF-8 for XML resources.",doc.pos());
+                if (!static_cast<Callbacks*>(p)->wide) utf16(doc);
             } else doc.err("RSC-028","Unexpected XML encoding "+quote(encoding)+".",doc.pos());
         });
     }
     static void XMLCALL doctype(void* p,const char*,const char* system,const char* pub,int) {
         invoke(p,[&](Visitor& d){
             auto id=nullable(pub), uri=nullable(system);
+            if (d.media==opf && id=="+//ISBN 0-9673008-1-9//DTD OEB 1.2 Package//EN" &&
+                uri=="http://openebook.org/dtds/oeb-1.2/oebpkg12.dtd") return;
+            if (d.media==opf && (system || pub) && id.starts_with("+//ISBN ")) {
+                d.err("HTM-009","Unexpected legacy package document type.",d.pos());
+                return;
+            }
             if (!d.v3) {
                 if (d.media==xhtml && id!="-//W3C//DTD XHTML 1.1//EN")
                     d.err("HTM-004","EPUB 2 XHTML requires the XHTML 1.1 document type when specified.",d.pos());
                 return;
             }
             if (!system && !pub) return;
-            if (d.media==xhtml && (one_of(id,"-//W3C//DTD XHTML 1.0 Strict//EN","-//W3C//DTD XHTML 1.1//EN",
-                "-//W3C//DTD XHTML 1.0 Transitional//EN") || uri=="about:legacy-compat")) {
-                d.warn("HTM-009","The legacy XHTML document type can be removed.",d.pos());
+            if (d.media==xhtml && uri=="about:legacy-compat" && !pub) return;
+            if (d.media==xhtml && id.starts_with("-//W3C//DTD XHTML ")) {
+                d.err("HTM-004","Use the HTML document type for an EPUB 3 XHTML document.",d.pos());
                 return;
             }
             if (id=="-//W3C//DTD MathML 3.0//EN" && uri=="http://www.w3.org/Math/DTD/mathml3/mathml3.dtd" &&
@@ -80,9 +93,15 @@ struct Callbacks {
                 limit("Complex entity expansion is disabled.");
         });
     }
-    static void XMLCALL skipped(void* p,const char*,int) {
-        invoke(p,[](Visitor& d){
-            if (d.v3) d.err("HTM-011","Undeclared XML entity.",d.pos());
+    static void XMLCALL skipped(void* p,const char* entity_name,int) {
+        invoke(p,[&](Visitor& d){
+            if (!d.v3 && d.media==xhtml) {
+                if (int ch=legacy_entity(entity_name)) {
+                    utf8proc_uint8_t bytes[4];
+                    auto n=utf8proc_encode_char(ch,bytes);
+                    d.text(View(reinterpret_cast<const char*>(bytes),size_t(n)));
+                } else d.fatal("RSC-016","Undeclared XHTML entity.",d.pos());
+            } else d.err("HTM-011","Undeclared XML entity.",d.pos());
         });
     }
     static void XMLCALL prefix(void* p,const char* prefix_name,const char* uri) {
@@ -114,6 +133,17 @@ bool Xml::parse(Archive& archive,const Entry& entry,Visitor& doc,std::optional<V
     size_t left=entry.size;
     auto feed=[&](View block) {
         if (callbacks.abort) return;
+        // XML declarations are optional. Detect a UTF-16 byte order mark or
+        // the initial '<' code unit even when no declaration callback fires.
+        if (left==entry.size && block.size()>=2) {
+            if (block.starts_with("\x00\x00\xfe\xff"sv) || block.starts_with("\xff\xfe\x00\x00"sv))
+                doc.err("RSC-028","UTF-32 is not permitted in EPUB XML documents.",{1,1});
+            else if (block.starts_with("\xff\xfe") || block.starts_with("\xfe\xff") ||
+                     block.starts_with("\0<"sv) || block.starts_with("<\0"sv)) {
+                callbacks.wide=true;
+                Callbacks::utf16(doc);
+            }
+        }
         left-=block.size();
         auto status=XML_Parse(parser_,block.data(),int(block.size()),left==0);
         if (callbacks.pending) std::rethrow_exception(callbacks.pending);

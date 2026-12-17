@@ -143,6 +143,18 @@ class CliTest(unittest.TestCase):
         self.check({**book(), CHAPTER: page("<div>" * 260 + "</div>" * 260)}, "LINT-001")
         self.check({**book(), CHAPTER: page('<p id="start">' + "文" * 200000 + "</p>")})
 
+    def test_xml_text_and_css_encoding(self):
+        d = book(False)
+        legacy = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+        d[CHAPTER] = legacy + page('<p id="start">A&nbsp;B</p>', v3=False)
+        self.check(d)
+        self.check(changed(d, CHAPTER, '&nbsp;', '&missing;'), "RSC-016")
+        self.check({**book(), CHAPTER: book()[CHAPTER].encode("utf-16")}, "HTM_058")
+        self.check({**book(), OPF: book()[OPF].encode("utf-16")}, "RSC-027", warning=True)
+        self.check({**book(), STYLE: b'\xef\xbb\xbf@charset "iso-8859-1"; p { color: red; }'})
+        self.check({**book(), STYLE: b'@charset "iso-8859-1"; p { color: red; }'}, "CSS-004")
+        self.check({**book(), STYLE: b'/* \xff */'}, "CSS-004")
+
     def test_navigation_and_css(self):
         problem = self.check(changed(book(), NAV, "#start", "#absent"), "RSC-012")
         loc = problem["locations"][0]
