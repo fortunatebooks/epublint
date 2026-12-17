@@ -138,11 +138,18 @@ int execute(const Strings& args) {
             changed.notify_all();
         }
     };
-    if (opts.jobs==1 || opts.files.size()==1) worker();
-    else {
-        std::vector<std::jthread> workers;
-        for (size_t i=0;i<std::min<size_t>(opts.jobs,opts.files.size());++i) workers.emplace_back(worker);
+    // Let the calling thread share the work. Some Apple SDKs with C++23
+    // support still lack jthread. A partial pool is sufficient if the OS
+    // cannot start another thread.
+    const size_t count=std::min<size_t>(opts.jobs,opts.files.size());
+    std::vector<std::thread> workers;
+    workers.reserve(count-1);
+    for (size_t i=1;i<count;++i) {
+        try { workers.emplace_back(worker); }
+        catch (...) { break; }
     }
+    worker();
+    for (auto& thread:workers) thread.join();
     if (json && !json->flush()) return error("Could not write the JSON report.");
     if (file.is_open()) {file.close();if (file.fail()) return error("Could not close the JSON report.");}
     return worst;

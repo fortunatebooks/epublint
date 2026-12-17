@@ -111,6 +111,60 @@ class CliTest(unittest.TestCase):
         self.check({**book(), STYLE: 'p {background:url("ghost.png")}'}, "RSC-007")
         self.check({**book(), STYLE: 'p {background:url("ghost.png")}', "EPUB/ghost.png": b"x"}, "RSC-008")
 
+    def test_version_specific_constraints(self):
+        v2, v3 = book(False), book()
+        self.check(changed(v2, OPF, "</metadata>", "<dc:subject/></metadata>"))
+        self.check(changed(v3, OPF, "</metadata>", "<dc:subject/></metadata>"), "RSC-005")
+        self.check(changed(v2, CHAPTER, '<html ', '<html lang="en" '))
+        self.check(changed(v3, CHAPTER, '<html ', '<html lang="fr" '), "RSC-005")
+        self.check({**v2, STYLE: "p {direction: rtl}"})
+        self.check(changed(v3, NAV, "<nav ", '<nav aria-label="x" '), "RSC-005")
+        self.check(changed(v3, CHAPTER, "<body>", '<body role="doc-cover">'), "RSC-005")
+        self.check(changed(v3, CHAPTER, "<body>", '<body epub:type="index">'))
+
+    def test_fixed_layout(self):
+        d = changed(book(), OPF, "</metadata>",
+                    '<meta property="rendition:layout">pre-paginated</meta></metadata>')
+        self.check(d, "HTM-046")
+        for v, code in (("width=600,height=900", None), ("width=600", "HTM_056"),
+                        ("width=20px,height=100", "HTM_057"), ("width=1,width=2,height=1", "HTM_059")):
+            self.check(changed(d, CHAPTER, "</head>", f'<meta name="viewport" content="{v}"/></head>'), code)
+        self.check(changed(d, OPF, 'idref="ch"', 'idref="ch" properties="rendition:layout-reflowable"'))
+
+    def test_svg_and_unicode(self):
+        d = changed(book(), OPF, "</manifest>",
+                    '<item id="art" href="art.svg" media-type="image/svg+xml"/></manifest>')
+        d["EPUB/art.svg"] = '<svg xmlns="http://www.w3.org/2000/svg"><g id="shape"/></svg>'
+        d = changed(d, CHAPTER, "</p>", '<img src="../art.svg#shape" alt="art"/></p>')
+        self.check(d)
+        self.check(changed(d, OPF, 'id="ch"', 'id="ch" properties="svg"'))
+        self.check(changed(d, CHAPTER, "#shape", "#bad"), "RSC-012")
+        self.check(changed(d, "EPUB/art.svg", "<svg", '<?xml-stylesheet href="ghost.css"?><svg'), "RSC-007")
+        self.check(changed(d, CHAPTER, "</p>", '<svg xmlns="http://www.w3.org/2000/svg"/></p>'), "OPF-014")
+        d["EPUB/ärte.svg"] = d.pop("EPUB/art.svg")
+        d = changed(d, CHAPTER, "art.svg", "a%CC%88rte.svg")
+        self.check(changed(d, OPF, "art.svg", "%C3%A4rte.svg"))
+
+    def test_multirendition_and_collections(self):
+        d = changed(book(), CONTROL, "</rootfiles>",
+                    '<rootfile full-path="EPUB/second.opf" media-type="application/oebps-package+xml"/></rootfiles>')
+        d["EPUB/second.opf"] = d[OPF]
+        self.check(d, "RSC-019", warning=True)
+        d["META-INF/metadata.xml"] = '<metadata xmlns="http://www.idpf.org/2013/metadata"/>'
+        self.check(d, "RSC-005")
+        p = changed(book(), OPF, "</package>", '<collection role="preview"><link href="style.css"/></collection></package>')
+        self.check(p, "OPF-075")
+        self.check(changed(book(), OPF, "</metadata>", "<dc:type>dictionary</dc:type></metadata>"), "OPF-078")
+
+    def test_error_limit_keeps_counts(self):
+        d = book()
+        d[CHAPTER] = page('<p id="start"/>' * 1100)
+        self.path.write_bytes(pack(d))
+        out = json.loads(self.run_cli("--json", "-", self.path, status=1).stdout)
+        self.assertEqual(len(out["messages"]), 1000)
+        self.assertTrue(out["checker"]["messagesTruncated"])
+        self.assertEqual(out["checker"]["nError"], 1099)
+
     def test_reports_and_modes(self):
         valid, invalid = self.path, self.folder / "bad.epub"
         valid.write_bytes(pack(book()))
