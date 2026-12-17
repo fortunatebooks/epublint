@@ -23,3 +23,11 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Install into a staging folder
         run: cmake --install build --config Release --prefix stage
+      - name: Link the Rust example to the installed C ABI
+        shell: bash
+        run: |
+          rustc --edition=2021 examples/validate.rs -L native=stage/lib --out-dir stage/bin --crate-name check_rust
+          python -c 'import sys; sys.path.insert(0,"tests"); import books; open("build/one.epub","wb").write(books.pack(books.book()))'
+          export LD_LIBRARY_PATH="$PWD/stage/lib" DYLD_LIBRARY_PATH="$PWD/stage/lib"
+          stage/bin/check_rust build/one.epub > build/rust-report.json
+          python -c 'import json; r=json.load(open("build/rust-report.json")); assert r["messages"] == [] and r["checker"]["nError"] == 0'
