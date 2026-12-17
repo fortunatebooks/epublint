@@ -78,8 +78,19 @@ void check_path(Context c) {
     }
 }
 constexpr size_t slab = 64 * KiB;
-constexpr size_t direct = 512 * KiB;
+// A larger contiguous decode still fits the working set of most editing workloads.
+constexpr size_t direct = 2 * MiB;
 } // namespace
+
+void normalize_path(std::string& s) {
+    if (std::all_of(s.begin(),s.end(),[](unsigned char c){return c<128;})) return;
+    utf8proc_uint8_t* value=nullptr;
+    auto n=utf8proc_map(reinterpret_cast<const utf8proc_uint8_t*>(s.data()),s.size(),&value,
+        utf8proc_option_t(UTF8PROC_STABLE | UTF8PROC_COMPOSE));
+    std::unique_ptr<void,decltype(&std::free)> storage(value,&std::free);
+    if (n<0) throw Stop{"PKG-027","Invalid Unicode container path."};
+    s.assign(reinterpret_cast<const char*>(value),size_t(n));
+}
 
 Input::Input(const char* path) {
     if (!path || !*path || !utf8(path)) throw Stop{"LINT-002","Expected a UTF-8 file path."};
@@ -159,7 +170,9 @@ void Archive::directory() {
         bounds(46,names+extras+comments,dir.size());
         auto path = dir.substr(46,names);
         check_path({log_,path});
-        if (!index_.emplace(path,i).second)
+        auto normalized=std::string(path);
+        normalize_path(normalized);
+        if (!index_.emplace(std::move(normalized),i).second)
             throw Stop{"OPF-060","Duplicate archive entry.",std::string(path)};
         if (!paths.insert(folded(path)).second)
             Context{log_,path}.err("OPF-060","File names collide after normalization and case folding.");

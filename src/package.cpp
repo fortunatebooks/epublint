@@ -29,7 +29,7 @@ struct PackageReader final : Visitor {
     std::string unique, element, value, id, property, refines, scheme, section, page_map;
     Pos at;
     unsigned titles=0, languages=0, identifiers=0, modified=0, nav=0, covers=0, phase=0;
-    unsigned metadata=0, manifest=0, spine=0, layouts=0, children=0;
+    unsigned metadata=0, manifest=0, spine=0, layouts=0, children=0, data_nav=0;
     bool duration=false, unknown_version=false;
 
     PackageReader(Context c,Package& pkg,Budget& b)
@@ -96,6 +96,7 @@ struct PackageReader final : Visitor {
             phase=3;
             book.toc=trim(a.get("toc"));
             if (!v3 && book.toc.empty()) syntax("EPUB 2 requires a spine toc attribute.");
+            if (!v3 && a.contains("page-progression-direction")) syntax("Page progression direction requires EPUB 3.");
             if (a.contains("page-map")) {page_map=a.get("page-map");syntax("Non-standard page-map attribute.");}
             if (a.contains("page-progression-direction") &&
                 !one_of(a.get("page-progression-direction"),"ltr","rtl","default"))
@@ -103,6 +104,11 @@ struct PackageReader final : Visitor {
         } else if (section=="guide" || section=="tours" || section=="collection" || section=="bindings") {
             if (phase<3) syntax("This element must follow the spine.");
             if (section=="tours" && v3) syntax("Tours are not supported in EPUB 3.");
+            if (section=="collection") {
+                auto role=required(a,"role");
+                budget.charge(role.size());
+                book.collections.push_back({std::string(role),pos(),{},false});
+            }
         } else syntax("Unexpected package element "+quote(section)+".");
     }
     void start_metadata(QName n,Attrs a) {
@@ -154,12 +160,20 @@ struct PackageReader final : Visitor {
             if ((urn || ieq(scheme,"uuid")) && !uuid(urn ? s.substr(9) : s))
                 warn("OPF-085","The identifier is labelled as a UUID but does not have UUID syntax.",at);
         } else if (element=="date" && !s.empty() && !date_time(s,false)) {
-            if (v3) warn("OPF-053","Use an ISO date in dc:date.",at);
+            // Older export tools have emitted hour 24 with nonzero minutes. Flag
+            // these legacy timestamps for review even where readers accept them.
+            auto corrected=std::string(s);
+            bool day_end=s.size()>13 && s.substr(10,3)=="T24";
+            if (day_end) corrected.replace(11,2,"00");
+            if (v3 || (day_end && date_time(corrected,false))) warn("OPF-053","Use an ISO date in dc:date.",at);
             else err("OPF-054","Invalid EPUB 2 date.",at);
         } else if (element=="type") {
             book.dictionary|=s=="dictionary";
             book.edupub|=s=="edupub";
-        } else if (element=="meta") {
+            book.preview|=s=="preview";
+            book.index|=s=="index";
+        } else if (element=="source") book.source=s;
+        else if (element=="meta") {
             if (property.empty()) return;
             if (property=="dcterms:modified") {
                 if (refines.empty()) ++modified;
@@ -172,6 +186,7 @@ struct PackageReader final : Visitor {
                 err("RSC-005","Invalid rendition orientation.",at);
             else if (property=="rendition:spread" && !one_of(s,"none","landscape","portrait","both","auto"))
                 err("RSC-005","Invalid rendition spread.",at);
+            else if (property=="source-of" && s=="pagination") book.pagination_source=true;
             else if (property=="media:duration") {
                 if (refines.empty()) duration=true;
                 else durations.insert(refines.substr(1));
@@ -184,7 +199,7 @@ struct PackageReader final : Visitor {
         if (book.items.size()>=max_entries) limit("Too many manifest items.");
         auto key=trim(required(a,"id")), href=required(a,"href"), type=required(a,"media-type");
         if (!media_syntax(type)) syntax("Invalid media-type.");
-        if (type=="text/html") warn("OPF-035","Use application/xhtml+xml for XHTML.",pos());
+        if (!v3 && type=="text/html") warn("OPF-035","Use application/xhtml+xml for XHTML.",pos());
         auto target=resolve(*this,pos(),path,href,v3);
         if (target.has_hash) err("OPF-091","A manifest URL must not have a fragment.",pos());
         if (target.scheme==Scheme::data) err("RSC-029","A data URL cannot be a manifest entry.",pos());
@@ -203,6 +218,7 @@ struct PackageReader final : Visitor {
                 resource.properties|=bit;
                 if (bit==Nav) ++nav;
                 if (bit==Cover) ++covers;
+                if (bit==DataNav) ++data_nav;
                 if (((bit==Nav || bit==InlineSvg || bit==DataNav) && type!=xhtml) ||
                     (bit==Cover && !type.starts_with("image/")) ||
                     ((bit==Math || bit==Script || bit==Switch) && !content_type(type)))
@@ -210,11 +226,12 @@ struct PackageReader final : Visitor {
                 return;
             }
             if (one_of(token,"dictionary","glossary","index","search-key-map")) {
+                if (token=="index") resource.properties|=Index;
                 if (token=="search-key-map" && !resource.path.ends_with(".xml"))
                     warn("OPF-080","Use the .xml extension for search key maps.",pos());
                 return;
             }
-            if (token.find(':')==View::npos) err("OPF-027","Unknown manifest property "+quote(token)+".",pos());
+            if (token.find(':')==View::npos || token.starts_with("rendition:")) err("OPF-027","Unknown manifest property "+quote(token)+".",pos());
             else check_prefix(token);
         });
         auto index=u32(book.items.size());
@@ -230,6 +247,12 @@ struct PackageReader final : Visitor {
         auto linear=a.get("linear");
         if (linear.data() && !one_of(linear,"yes","no")) syntax("linear must be yes or no.");
         auto props=a.get("properties");
+        words(props,[&](View property_name){
+            if (property_name=="rendition:align-x-center") warn("OPF-086","The align-x-center override is deprecated.",pos());
+            if (!one_of(property_name,"page-spread-left","page-spread-right") && property_name.find(':')==View::npos)
+                err("OPF-027","Unknown spine property "+quote(property_name)+".",pos());
+            else check_prefix(property_name);
+        });
         if (has(props,"page-spread-left") && has(props,"page-spread-right"))
             err("OPF-011","An item cannot be on both facing pages.",pos());
         std::optional<bool> fixed;
@@ -270,6 +293,17 @@ struct PackageReader final : Visitor {
         if (depth==3) {
             ++children;
             if (section=="metadata") start_metadata(n,a);
+            else if (section=="collection" && !book.collections.empty()) {
+                auto& collection=book.collections.back();
+                if (n.is(ns_opf,"link")) {
+                    auto target=resolve(*this,pos(),path,required(a,"href"));
+                    if (collection.role=="preview" && target.fragment.starts_with("epubcfi("))
+                        err("OPF-076","Preview links cannot use EPUB CFI fragments.",pos());
+                    budget.charge(target.path.size());
+                    collection.links.emplace_back(std::move(target.path));
+                } else if (n.is(ns_opf,"collection") && a.get("role")=="manifest")
+                    collection.manifest=true;
+            }
             else if (section=="manifest") {
                 if (n.is(ns_opf,"item")) item(a);
                 else syntax("Expected item in manifest.");
@@ -308,6 +342,21 @@ void PackageReader::finish() {
     if (book.items.empty() || book.spine.empty()) syntax("Manifest and spine must not be empty.");
     if (v3 && modified!=1) syntax("Provide exactly one unrefined dcterms:modified timestamp.");
     if (v3 && nav!=1) syntax("Exactly one manifest item must have the nav property.");
+    if (data_nav>1) syntax("At most one data navigation document is allowed.");
+    if (book.preview) {
+        if (book.source.empty()) warn("RSC-017","Identify the source of the preview.");
+        else if (book.source==book.uid) syntax("A preview must identify a different source publication.");
+    }
+    for (const auto& collection:book.collections) {
+        if (collection.role=="preview") {
+            if (!collection.manifest || collection.links.empty())
+                err("RSC-005","A preview needs a manifest collection and content links.",collection.pos);
+            for (const auto& href:collection.links) {
+                auto dest=book.find(href);
+                if (!dest || !content_type(dest->type)) err("OPF-075","Previews must reference content documents.",collection.pos);
+            }
+        }
+    }
     if (covers>1) syntax("Only one cover-image is permitted.");
     if (!page_map.empty() && !book.identifier(page_map)) warn("OPF-063","The referenced page map is absent.");
     for (const auto& [key,p] : refined)
@@ -382,9 +431,11 @@ void PackageReader::finish() {
         if (!item) {err("OPF-049","No manifest item with id "+quote(ref.id)+".",ref.pos);continue;}
         if (item->order!=missing) {
             if (!v3) err("OPF-034","Repeated EPUB 2 spine entry "+quote(ref.id)+".",ref.pos);
+            else err("RSC-005","A manifest item can occur only once in the spine.",ref.pos);
             continue;
         }
         item->order=order++;
+        item->in_spine=true;
         item->linear=ref.linear; item->fixed=ref.fixed.value_or(book.fixed);
         if (item->properties&DataNav) warn("OPF-077","Keep the data navigation document out of the spine.",ref.pos);
         if (!content_type(item->type) && !item->fallback_content && (v3 || item->type!="application/x-dtbook+xml")) {

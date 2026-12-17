@@ -5,7 +5,7 @@
 namespace lint {
 enum Property : u32 {
     Nav = 1u, Cover = 2u, Script = 4u, Math = 8u, InlineSvg = 16u, Switch = 32u,
-    Remote = 64u, DataNav = 128u
+    Remote = 64u, DataNav = 128u, Index = 256u
 };
 enum class Role : unsigned char {
     picture_image, picture_source, video, audio_source, video_source, region,
@@ -28,6 +28,8 @@ struct Summary : Log {
     Set classes;
     u32 features=0, toc=0, page_lists=0, landmarks=0, viewports=0;
     bool page_break=false, dictionary=false, viewbox=false, parsed=true, v3=true;
+    bool index=false, index_entries=false, microdata=false, rdfa=false;
+    bool untyped_nav=false, region=false, bad_region=false;
     Budget cost;
     void ref(View url, Pos pos, Role role, View type={}, bool fallback=false) {
         // Data URLs can be megabytes long. Only the scheme and media type are useful.
@@ -45,7 +47,7 @@ struct Item {
     std::string id,path,type,fallback,overlay;
     Pos pos;
     u32 properties = 0, order = missing, next = missing;
-    bool remote = false, linear = true, fixed = false, linked = false;
+    bool remote = false, linear = true, fixed = false, linked = false, in_spine = false;
     bool fallback_content = false, fallback_core = false;
     const Entry* entry = nullptr;
     std::shared_ptr<const Summary> doc;
@@ -61,9 +63,18 @@ struct PackageLink {
     Pos pos;
     bool guide, embedded;
 };
+struct Collection {
+    std::string role;
+    Pos pos;
+    std::vector<std::string> links;
+    bool manifest=false;
+};
 struct Package {
     std::string path,uid,toc,active_class,playback_class;
     bool v3 = true, fixed = false, dictionary = false, edupub = false;
+    bool preview=false, index=false, pagination_source=false;
+    std::string source;
+    std::vector<Collection> collections;
     Map<u32> by_id, by_path;
     std::vector<Item> items;
     std::vector<SpineRef> spine;
@@ -80,6 +91,9 @@ struct Package {
 struct Container {
     std::vector<std::string> roots;
     Set encrypted, obfuscated;
+    std::string mapping;
+    std::vector<Pos> unqualified;
+    bool edupub=false, metadata=false;
 };
 Container read_container(Archive&,Xml&,Log&);
 bool read_package(Archive&,Xml&,Log&,Budget&,const Entry&,Package&);

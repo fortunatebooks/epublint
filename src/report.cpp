@@ -49,28 +49,42 @@ const char* name(Severity s) {
 }
 
 void Log::add(Severity s, const char* code, View path, Pos pos, View message) {
-    if (issues.size() >= max_issues) limit("Too many findings. Validation stopped.");
-    issues.push_back({s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos});
+    ++totals[size_t(s)];
+    if (issues.size()<max_issues) {
+        issues.push_back({s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos});
+        return;
+    }
+    // The detail cap must not short-circuit later validation or hide the first
+    // example of a more severe finding. Counts include every observation.
+    truncated=true;
+    if (s==Severity::warning || totals[size_t(s)]>1) return;
+    auto sample=std::find_if(issues.rbegin(),issues.rend(),[&](const Issue& i){return i.severity>s;});
+    if (sample!=issues.rend()) *sample={s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos};
 }
 void Log::append(const Log& other) {
-    auto n = std::min(other.issues.size(),max_issues-issues.size());
-    issues.insert(issues.end(),other.issues.begin(),other.issues.begin()+n);
-    if (n != other.issues.size()) limit("Too many findings. Validation stopped.");
+    if (other.issues.empty()) return;
+    auto remaining=other.totals;
+    for (const auto& i:other.issues) {
+        add(i.severity,i.code,i.path,i.pos,i.text);
+        --remaining[size_t(i.severity)];
+    }
+    for (size_t i=0;i<totals.size();++i) totals[i]+=remaining[i];
+    truncated|=other.truncated;
 }
 int Report::status() const {
     if (failure) return 2;
-    return std::any_of(issues.begin(),issues.end(),
-        [](const Issue& i){ return i.severity != Severity::warning; }) ? 1 : 0;
+    return totals[0] || totals[1] ? 1 : 0;
 }
 const char* Report::json() {
     if (!serialized.empty()) return serialized.c_str();
-    std::array<size_t,3> counts{};
-    for (const auto& i : issues) ++counts[size_t(i.severity)];
+    const auto& counts=totals;
     std::string out;
     out.reserve(200 + issues.size()*200);
     out += R"({"checker":{"checkerName":"EPUBLint","checkerVersion":"EPUBLint )" EPUBLINT_VERSION;
     out += R"(","nFatal":)" + std::to_string(counts[0]) + R"(,"nError":)" + std::to_string(counts[1])
-         + R"(,"nWarning":)" + std::to_string(counts[2]) + R"(},"messages":[)";
+         + R"(,"nWarning":)" + std::to_string(counts[2]);
+    if (truncated) out+=R"(,"messagesTruncated":true)";
+    out+=R"(},"messages":[)";
     bool first = true;
     for (const auto& i : issues) {
         if (!first) out += ',';

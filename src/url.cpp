@@ -101,6 +101,7 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3) {
         if (sep==View::npos) break;
         rest.remove_prefix(sep+1);
     }
+    normalize_path(result.path);
     return result;
 }
 

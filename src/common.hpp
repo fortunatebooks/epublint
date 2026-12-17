@@ -84,6 +84,7 @@ inline bool font_type(View t) {
            one_of(t,"application/vnd.ms-opentype","application/font-sfnt","application/font-woff");
 }
 bool utf8(View s);
+void normalize_path(std::string& s);
 std::string clean_utf8(View s);
 
 enum class Severity : unsigned char { fatal, error, warning };
@@ -106,6 +107,8 @@ struct Stop {
 
 struct Log {
     std::vector<Issue> issues;
+    std::array<u64,3> totals{};
+    bool truncated=false;
     void add(Severity s, const char* code, View path, Pos pos, View message);
     void append(const Log& other);
 };

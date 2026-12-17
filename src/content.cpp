@@ -10,7 +10,7 @@ struct Frame {
     Tag tag = Other;
     u32 flags=0, ancestors=0, children=0;
     Role links=Role::link;
-    bool text=false, label=false, list=false, fallback=false, hidden=false;
+    bool text=false, label=false, list=false, fallback=false, dictionary_entry=false;
     u32 reference=missing, group=0;
 };
 bool has_text(View s) {
@@ -124,8 +124,13 @@ struct DocumentReader final : Visitor {
                 if (!v3) syntax("epub:type is an EPUB 3 attribute.");
                 if (has(v,"pagebreak")) doc.page_break=true;
                 if (has(v,"dictionary")) doc.dictionary=true;
+                if (has(v,"index")) doc.index=true;
+                if (has(v,"index-entry-list")) doc.index_entries=true;
+                if (f.tag==Title) syntax("epub:type is not allowed on title.");
                 if (has(v,"region-based") && f.tag!=Nav) err("HTM-052","Region-based navigation requires a nav element.",pos());
-            } else if (key.uri.empty() && k.starts_with("on") && k.size()>2) doc.features|=Property::Script;
+            } else if (key.uri.empty() && k=="itemscope") doc.microdata=true;
+            else if (key.uri.empty() && k=="typeof") doc.rdfa=true;
+            else if (key.uri.empty() && k.starts_with("on") && k.size()>2) doc.features|=Property::Script;
             else if (key.uri.empty() && k.starts_with("data-") &&
                     (k.size()==5 || std::any_of(k.begin(),k.end(),[](char ch){return ch>='A' && ch<='Z';})))
                 err("HTM-061","Invalid custom data attribute.",pos());
@@ -135,6 +140,13 @@ struct DocumentReader final : Visitor {
             else if (k=="ph" && key.uri=="http://www.w3.org/2001/10/synthesis" && trim(v).empty())
                 err("HTM-007","Pronunciation must not be empty.",pos());
         }
+        if (v3 && f.tag==Body && a.contains("role") && !one_of(a.get("role"),"application","document","none","presentation"))
+            syntax("Invalid ARIA role on body.");
+        if (v3 && (f.tag==Ol || f.tag==Ul) && a.get("role")=="directory") syntax("Obsolete directory role on list.");
+        if (v3 && navigation && f.tag==Nav && (a.contains("aria-label") || a.contains("aria-labelledby")))
+            syntax("Use a heading to label the navigation section.");
+        if (f.tag==Meta && a.contains("value")) syntax("Use content instead of value on meta.");
+        if (!v3 && f.tag==Li && a.contains("value")) syntax("The li value attribute is not in XHTML 1.1.");
         if (lang.data() && xml_lang.data() && !ieq(lang,xml_lang)) syntax("lang and xml:lang must agree.");
         if ((!lang.empty() && !language(lang)) || (!xml_lang.empty() && !language(xml_lang)))
             syntax("Malformed language tag.");
@@ -176,11 +188,17 @@ struct DocumentReader final : Visitor {
     void navigation_structure(Frame& parent,Frame& f,Attrs a) {
         if (f.tag==Nav) {
             auto types=a.get("type",ns_epub);
-            if (has(types,"region-based")) f.links=Role::region;
+            if (types.empty()) doc.untyped_nav=true;
+            if (has(types,"region-based")) {f.links=Role::region;doc.region=true;}
             else if (has(types,"toc")) {++doc.toc; f.links=Role::nav;}
             else if (has(types,"page-list")) {++doc.page_lists;f.links=Role::page;}
             else if (has(types,"landmarks")) {++doc.landmarks;f.links=Role::landmark;}
             else if (navigation && types.empty()) syntax("Navigation sections need an epub:type.");
+        }
+        if (f.links==Role::region) {
+            if ((parent.tag==Nav && f.tag!=Ol) || (parent.tag==A && f.tag!=Meta) ||
+                (parent.tag==Li && f.tag!=A && f.tag!=Ol)) doc.bad_region=true;
+            return;
         }
         if (!navigation || f.links==Role::link) return;
         if (parent.tag==Nav) {
@@ -351,6 +369,22 @@ struct DocumentReader final : Visitor {
         } else if (!one_of(tag,"head","metadata","meta")) syntax("Unexpected SMIL element.");
         ref(a.get("textref",ns_epub),Role::overlay_text);
     }
+    void instruction(View target,View data) override {
+        if (target!="xml-stylesheet") return;
+        while (!data.empty()) {
+            data=trim(data);
+            auto eq=data.find('=');
+            if (eq==View::npos) break;
+            auto key=trim(data.substr(0,eq));
+            data=trim(data.substr(eq+1));
+            if (data.size()<2 || (data.front()!='\'' && data.front()!='"')) break;
+            auto end=data.find(data.front(),1);
+            if (end==View::npos) break;
+            if (key=="href") {ref(data.substr(1,end-1),Role::sheet);return;}
+            data.remove_prefix(end+1);
+        }
+        syntax("Expected href on xml-stylesheet.");
+    }
     void open(QName n,Attrs a) override {
         ++sequence;
         auto& parent=frames[depth-1];
@@ -364,7 +398,14 @@ struct DocumentReader final : Visitor {
                 (media==smil && !n.is(ns_smil,"smil")) || (media==ncx && !n.is(ns_ncx,"ncx")))
                 syntax("Wrong root element or namespace for "+quote(media)+".");
         }
-        if (n.uri==ns_html) {html_element(n,a,parent,f);return;}
+        if (n.uri==ns_html) {
+            if (doc.dictionary && n.local=="dfn") {
+                for (size_t k=depth-1;k>0;--k) if (frames[k].dictionary_entry) {frames[k].label=true;break;}
+            }
+            html_element(n,a,parent,f);
+            if (n.local=="article" && doc.dictionary) f.dictionary_entry=true;
+            return;
+        }
         attributes(a,f);
         if (n.uri==ns_svg) vector_element(n,a,f);
         else if (n.uri==ns_math) {
@@ -411,7 +452,7 @@ struct DocumentReader final : Visitor {
             if (f.tag==Nav && !f.list) syntax("Missing navigation list.");
             if (f.tag==Ol && !f.children) syntax("Empty navigation list.");
             if (f.tag==Li && (!f.label || (f.fallback && !f.list))) syntax("Incomplete navigation item.");
-            if ((f.tag==A || (f.tag==Span && parent.tag==Li) || (f.flags&rules::Heading)) && !f.text)
+            if ((((f.tag==A || f.tag==Span) && parent.tag==Li) || (f.flags&rules::Heading)) && !f.text)
                 syntax("Empty navigation label.");
         }
         if (!v3 && (f.tag==Blockquote || f.tag==Body) && !f.children)
@@ -419,6 +460,7 @@ struct DocumentReader final : Visitor {
         if (f.tag==NavPoint && (!f.label || !f.list)) syntax("An NCX point needs a label and destination.");
         if (f.tag==Title && v3 && !f.text) syntax("An XHTML title cannot be empty.");
         if (f.tag==Object && f.reference!=missing && (f.fallback || f.text)) doc.refs[f.reference].fallback=true;
+        if (f.dictionary_entry && !f.label) syntax("Dictionary articles require a definition term.");
         if (f.tag==Par && !f.label) syntax("Missing text reference in SMIL par.");
         if (f.text && navigation) parent.text=true;
     }

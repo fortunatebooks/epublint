@@ -47,7 +47,11 @@ void viewport(Context c,const Summary& d) {
         if (field.empty()) continue;
         auto eq=field.find('=');
         if (eq==View::npos || !eq) {
-            if (field=="width" || field=="height") {c.err("HTM-047","Expected a viewport name=value pair.",at);return;}
+            if (field=="width" || field=="height") {
+                c.err("HTM_057","Empty viewport dimension.",at);
+                if (field=="width") width=true;
+                else height=true;
+            }
             continue;
         }
         auto name=trim(field.substr(0,eq)), value=trim(field.substr(eq+1));
@@ -56,7 +60,7 @@ void viewport(Context c,const Summary& d) {
         if (seen) c.err("HTM_059","Repeated viewport dimension "+quote(name)+".",at);
         seen=true;
         if ((name=="width" && value=="device-width") || (name=="height" && value=="device-height")) continue;
-        if (value.empty() && field.ends_with('=') && d.viewport.ends_with('=')) {c.err("HTM-047","Incomplete viewport dimension.",at);continue;}
+        if (value.empty() && field.ends_with('=')) {c.err("HTM-047","Incomplete viewport dimension.",at);continue;}
         bool good=true, dot=false, nonzero=false;
         for (char x:value) {
             if (x=='.' && !dot) {dot=true;continue;}
@@ -140,8 +144,7 @@ struct Publication {
         Context pkg{report,book.path};
         for (auto& item:book.items) {
             if (item.remote) {
-                if (item.order!=missing || !book.v3) pkg.err("RSC-006","Spine and EPUB 2 resources must be local.",item.pos);
-                if (item.path.starts_with("http:")) pkg.warn("RSC-031","Use HTTPS for remote resources.",item.pos);
+                if (item.order!=missing || !book.v3 || item.type==xhtml) pkg.err("RSC-006","Spine and EPUB 2 resources must be local.",item.pos);
                 continue;
             }
             item.entry=zip.find(item.path);
@@ -153,8 +156,12 @@ struct Publication {
             if (book.find(item.path)!=&item) continue;
             seen.emplace(item.path);
             if ((work+=item.entry->size)>2048ULL*MiB) limit("Renditions exceed the processing budget.");
-            if (ocf.obfuscated.contains(item.path) && !font_type(item.type))
-                pkg.err("PKG-026","Font obfuscation is limited to font resources.",item.pos);
+            if (ocf.obfuscated.contains(item.path) && !one_of(item.type,"font/ttf","font/otf","font/woff","font/woff2",
+                "font/collection","application/font-sfnt","application/font-woff","application/vnd.ms-opentype")) {
+                pkg.err("PKG-026","Obfuscation requires a core font media type.",item.pos);
+                zip.consume(*item.entry,[](View){});
+                continue;
+            }
             if (ocf.encrypted.contains(item.path)) {
                 pkg.warn("RSC-004","Encrypted resource could not be examined.",item.pos);
                 zip.consume(*item.entry,[](View){});
@@ -181,6 +188,8 @@ struct Publication {
     void graph(Package& book);
     void run() {
         ocf=read_container(zip,xml,report);
+        if (ocf.metadata) seen.emplace("META-INF/metadata.xml");
+        if (!ocf.mapping.empty()) seen.emplace(ocf.mapping);
         bool any=false;
         for (const auto& root:ocf.roots) {
             auto entry=zip.find(root);
@@ -194,8 +203,13 @@ struct Publication {
             if (!any && ocf.roots.size()>1) {
                 Context c{report,container_path};
                 if (!book.v3) c.err("PKG-013","EPUB 2 only supports one rendition.");
-                else if (!zip.find("META-INF/metadata.xml")) c.warn("RSC-019","Multiple renditions need shared metadata.");
+                else {
+                    if (!zip.find("META-INF/metadata.xml")) c.warn("RSC-019","Multiple renditions need shared metadata.");
+                    for (auto p:ocf.unqualified) c.warn("RSC-017","Provide selection criteria for additional renditions.",p);
+                }
             }
+            if (ocf.metadata && ocf.edupub!=book.edupub)
+                Context{report,root}.err("RSC-005","EDUPUB type must agree across all renditions and shared metadata.");
             any=true;
             process(book);
         }
@@ -239,7 +253,7 @@ void features(Context c,const Item& item,u32 actual) {
 }
 void Publication::graph(Package& book) {
     Context pkg{report,book.path};
-    bool scripted=false, dictionary=false, pages=false, breaks=false;
+    bool scripted=false, dictionary=false, pages=false, breaks=false, index_content=false, microdata=false, rdfa=false;
     bool active=book.active_class.empty(), playback=book.playback_class.empty();
     Map<std::string> overlays;
     for (auto& item:book.items) {
@@ -251,6 +265,18 @@ void Publication::graph(Package& book) {
         pages|=doc.page_lists>0;
         breaks|=doc.page_break;
         dictionary|=doc.dictionary;
+        index_content|=doc.index;
+        microdata|=doc.microdata;
+        rdfa|=doc.rdfa;
+        if (doc.region && !(item.properties&DataNav)) c.err("HTM-052","Region navigation must be in a data navigation document.");
+        if ((item.properties&DataNav) && (doc.untyped_nav || doc.bad_region))
+            c.err("RSC-005","Invalid data navigation structure or missing navigation type.");
+        if (doc.bad_region) c.warn("RSC-017","Region navigation should contain an ordered list.");
+        if (item.properties&Index && !doc.index) {
+            pkg.err("OPF-015","No index in the declared index document.",item.pos);
+            c.err("RSC-005","Expected index semantics.");
+        }
+        if ((book.index || (item.properties&Index)) && doc.index && !doc.index_entries) c.err("RSC-005","An index needs an entry list.");
         scripted|=(doc.features&Script)!=0;
         if (item.type==ncx && !doc.ncx_uid.empty() && !book.uid.empty() && doc.ncx_uid!=book.uid)
             c.err("NCX-001","NCX dtb:uid does not match the package identifier.");
@@ -285,6 +311,7 @@ void Publication::graph(Package& book) {
             auto dest=book.find(target.path);
             if (!target.local()) {
                 if (link) {
+                    if (dest) c.err("RSC-006","A manifested hyperlink target must be local.",r.pos);
                     if (role==Role::nav || role==Role::page || role==Role::landmark)
                         c.err("NAV-010","Navigation links must be local.",r.pos);
                     else {
@@ -301,6 +328,7 @@ void Publication::graph(Package& book) {
                     continue;
                 }
                 actual|=Remote;
+                if (target.path.starts_with("http:")) c.warn("RSC-031","Use HTTPS for remote resources.",r.pos);
             }
             if (!dest) {
                 if (target.local() && !zip.find(target.path))
@@ -315,7 +343,7 @@ void Publication::graph(Package& book) {
             if (link || role==Role::search) {
                 if (!content_type(mime) && !dest->fallback_content && mime!="text/html" && (book.v3 || mime!="application/x-dtbook+xml"))
                     c.err(role==Role::search ? "RSC-021" : "RSC-010","Link target is not a content document.",r.pos);
-                else if (dest->order==missing && dest!=&item && !(dest->properties&Nav))
+                else if (!book.spine.empty() && !dest->in_spine && dest!=&item && !(dest->properties&Nav))
                     c.err("RSC-011","Linked document is outside the spine: "+quote(target.path)+".",r.pos);
                 if (dest!=&item) dest->linked=true;
             }
@@ -335,12 +363,13 @@ void Publication::graph(Package& book) {
                 else if (dest->overlay.empty()) c.err("MED_010","The target has no media-overlay attribute.",r.pos);
                 else if (dest->overlay!=item.id) c.err("MED_012","Overlay and package references disagree.",r.pos);
             }
+            if (role==Role::picture_image && !supported(type)) c.err("MED-003","Use a core image type as picture fallback.",r.pos);
+            if (role==Role::picture_source && !supported(type) && r.type.empty()) c.err("MED_007","Declare the source type for a foreign picture resource.",r.pos);
             if (!dest->fallback_core && !r.fallback) {
                 bool image=role==Role::image || role==Role::poster || role==Role::background;
                 bool embedded=role==Role::object || role==Role::media || role==Role::frame ||
+                    (role==Role::video && mime.starts_with("audio/")) ||
                     (role==Role::audio_source && !audio_groups.contains(r.group));
-                if (role==Role::picture_image && !supported(type)) c.err("MED-003","Use a core image type as picture fallback.",r.pos);
-                if (role==Role::picture_source && !supported(type) && r.type.empty()) c.err("MED_007","Declare the source type for a foreign picture resource.",r.pos);
                 if ((image && (!supported(type) || !mime.starts_with("image/"))) ||
                     (embedded && !supported(type) && !mime.starts_with("video/")))
                     c.err("RSC-032","No usable fallback for "+quote(dest->path)+".",r.pos);
@@ -359,7 +388,7 @@ void Publication::graph(Package& book) {
                     else offset=found->second;
                 }
             }
-            if ((role==Role::nav || role==Role::page) && dest->order!=missing) {
+            if (role==Role::nav && dest->order!=missing) {
                 auto& previous_target=last[role==Role::page];
                 auto current=std::pair{dest->order,offset};
                 if (current<previous_target) c.warn("NAV-011","Navigation targets are out of reading order.",r.pos);
@@ -374,6 +403,23 @@ void Publication::graph(Package& book) {
         if (!item.overlay.empty() && !overlays.contains(item.id))
             pkg.err("MED_013","The designated overlay does not target this document.",item.pos);
     }
+    for (const auto& collection:book.collections) {
+        if (!one_of(collection.role,"index","dictionary")) continue;
+        bool has_dictionary=false;
+        for (const auto& path:collection.links) {
+            auto dest=book.find(path);
+            if (!dest || !dest->doc) continue;
+            has_dictionary|=dest->doc->dictionary;
+            if (collection.role=="index" && (!dest->doc->index || !dest->doc->index_entries))
+                pkg.err("RSC-005","An index collection must point to index content.",collection.pos);
+        }
+        if (collection.role=="dictionary" && !has_dictionary)
+            pkg.err("OPF-078","Dictionary collection lacks dictionary content.",collection.pos);
+    }
+    if (book.index && !index_content) pkg.err("RSC-005","The publication declares an index but none was found.");
+    if (book.edupub && microdata && !rdfa) pkg.warn("HTM-051","EDUPUB recommends RDFa for semantic metadata.");
+    if (book.edupub && pages && (book.source.empty() || !book.pagination_source))
+        pkg.err("OPF-066","Identify the pagination source for this page list.");
     if (book.dictionary && !dictionary) pkg.err("OPF-078","No dictionary content found.");
     if (!book.dictionary && dictionary) pkg.warn("OPF-079","Consider declaring the dictionary publication type.");
     if (book.edupub && breaks && !pages) pkg.err("NAV-003","EDUPUB page breaks require a page list.");

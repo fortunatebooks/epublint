@@ -122,17 +122,18 @@ public:
         size_t depth=0;
         std::array<char,128> delimiters{};
         size_t level=0;
-        bool seen=false, colon=false, value=false, directive=false, importing=false;
+        bool seen=false, colon=false, value=false, directive=false, importing=false, bad_name=false;
         View first;
         Pos start=at;
         auto reset=[&] {
             first={};
-            seen=colon=value=directive=importing=false;
+            seen=colon=value=directive=importing=bad_name=false;
         };
         auto end=[&] {
             if (!seen) return;
             if (!directive) {
                 if (!stack[depth].declarations) syntax("Expected a CSS rule block.",start);
+                else if (bad_name) syntax("Invalid CSS property name.",start);
                 else if (!colon || (!value && !first.starts_with("--"))) syntax("Incomplete CSS declaration.",start);
                 else if (doc.v3 && (ieq(first,"direction") || ieq(first,"unicode-bidi")))
                     err("CSS-001","Use markup to set text direction instead of "+quote(first)+".",start);
@@ -188,6 +189,7 @@ public:
                     first=word;
                     importing=ieq(word,"@import");
                 }
+                if (c=='.' && !colon && !directive && stack[depth].declarations) bad_name=true;
                 if (c=='.' && word.size()>1 && !digit(word[1]) && !stack[depth].declarations) {
                     if (doc.classes.emplace(word.substr(1)).second) doc.cost.charge(word.size());
                 }

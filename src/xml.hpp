@@ -46,6 +46,7 @@ struct Visitor : Context {
     virtual ~Visitor() = default;
     virtual void open(QName name, Attrs attr) = 0;
     virtual void text(View) {}
+    virtual void instruction(View,View) {}
     virtual void close(QName) {}
     virtual void finish() {}
     Pos pos() const {

@@ -34,6 +34,9 @@ struct Callbacks {
     static void XMLCALL chars(void* p,const char* s,int n) {
         invoke(p,[&](Visitor& doc){doc.text(View(s,size_t(n)));});
     }
+    static void XMLCALL instruction(void* p,const char* target,const char* data) {
+        invoke(p,[&](Visitor& doc){doc.instruction(target,nullable(data));});
+    }
     static void XMLCALL declaration(void* p,const char* version,const char* encoding,int) {
         invoke(p,[&](Visitor& doc){
             if (version && View(version)!="1.0") doc.err("HTM-001","Only XML 1.0 is supported.",doc.pos());
@@ -102,6 +105,7 @@ bool Xml::parse(Archive& archive,const Entry& entry,Visitor& doc,std::optional<V
     XML_SetElementHandler(parser_,Callbacks::start,Callbacks::end);
     XML_SetCharacterDataHandler(parser_,Callbacks::chars);
     XML_SetXmlDeclHandler(parser_,Callbacks::declaration);
+    XML_SetProcessingInstructionHandler(parser_,Callbacks::instruction);
     XML_SetStartDoctypeDeclHandler(parser_,Callbacks::doctype);
     XML_SetEntityDeclHandler(parser_,Callbacks::entity);
     XML_SetSkippedEntityHandler(parser_,Callbacks::skipped);

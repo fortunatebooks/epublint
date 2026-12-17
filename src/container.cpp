@@ -5,7 +5,7 @@ namespace {
 struct Control final : Visitor {
     Container& ocf;
     Set ids;
-    bool obfuscated=false;
+    bool obfuscated=false, encrypted_data=false;
     u32 groups=0;
     View root;
     Control(Context c,Container& data,View name) : Visitor(c,"application/xml",true),ocf(data),root(name) {}
@@ -21,7 +21,28 @@ struct Control final : Visitor {
                     if (++groups!=1) syntax("Only one rootfiles element is permitted.");
                 } else if (!name.is(ns_container,"links")) syntax("Unexpected child of container.");
             }
+            if (depth==3 && name.is(ns_container,"link") && a.get("rel")=="mapping") {
+                if (!ocf.mapping.empty() || a.get("media-type")!=xhtml)
+                    syntax("Only one XHTML rendition mapping document is allowed.");
+                auto href=resolve(*this,pos(),{},required(a,"href"));
+                if (href.local()) ocf.mapping=std::move(href.path);
+                else err("RSC-006","Rendition mapping must be local.",pos());
+            }
             if (depth==3 && name.is(ns_container,"rootfile")) {
+                bool selection=false;
+                for (auto pair=a.data;*pair;pair+=2) {
+                    QName k(*pair);
+                    if (k.uri!="http://www.idpf.org/2013/rendition") continue;
+                    if (one_of(k.local,"layout","language","media","accessMode")) selection=true;
+                    else if (k.local!="label") syntax("Unknown rendition selection attribute.");
+                    if (k.local=="media") {
+                        auto q=trim(pair[1]);
+                        bool balanced=std::count(q.begin(),q.end(),'(')==std::count(q.begin(),q.end(),')');
+                        if (!balanced || (q.find('(')==View::npos && !one_of(q,"screen","print","all","speech")))
+                            syntax("Invalid rendition media query.");
+                    }
+                }
+                if (!ocf.roots.empty() && !selection) ocf.unqualified.push_back(pos());
                 if (a.get("media-type")!=opf) return;
                 auto value=a.get("full-path");
                 if (!value.data()) {err("OPF-016","Rootfile is missing full-path.",pos());return;}
@@ -31,7 +52,7 @@ struct Control final : Visitor {
                     err("RSC-026","Invalid package path.",pos());
                 else if (std::find(ocf.roots.begin(),ocf.roots.end(),value)!=ocf.roots.end())
                     syntax("Duplicate package reference.");
-                else ocf.roots.emplace_back(value);
+                else {ocf.roots.emplace_back(value);normalize_path(ocf.roots.back());}
             }
             return;
         }
@@ -39,11 +60,11 @@ struct Control final : Visitor {
         if (root=="encryption") {
             if (depth==2 && (name.uri!=ns_enc || !one_of(name.local,"EncryptedData","EncryptedKey")))
                 syntax("Unexpected encryption child.");
-            if (name.is(ns_enc,"EncryptedData")) obfuscated=false;
+            if (depth==2) {encrypted_data=name.is(ns_enc,"EncryptedData");obfuscated=false;}
             if (name.is(ns_enc,"EncryptionMethod"))
                 obfuscated=one_of(required(a,"Algorithm"),"http://www.idpf.org/2008/embedding",
                                   "http://ns.adobe.com/pdf/enc#RC");
-            if (name.is(ns_enc,"CipherReference")) {
+            if (encrypted_data && name.is(ns_enc,"CipherReference")) {
                 auto target=resolve(*this,pos(),{},required(a,"URI"));
                 if (target.local()) (obfuscated ? ocf.obfuscated : ocf.encrypted).insert(target.path);
             }
@@ -59,6 +80,41 @@ struct Control final : Visitor {
         if (root=="container" && ocf.roots.empty()) err("RSC-003","No EPUB package is declared in container.xml.");
     }
 };
+
+struct SharedMetadata final : Visitor {
+    Container& ocf;
+    bool mapping, version=false, resource_map=false, identified=false, modified=false;
+    std::string uid, value;
+    SharedMetadata(Context c,Container& shared,bool map) :
+        Visitor(c,map?xhtml:"application/xml"sv,true),ocf(shared),mapping(map) {}
+    void open(QName n,Attrs a) override {
+        if (mapping) {
+            if (depth==1 && !n.is(ns_html,"html")) syntax("Rendition mappings must be XHTML.");
+            if (n.is(ns_html,"meta") && a.get("name")=="epub.multiple.renditions.version")
+                version=a.get("content")=="1.0";
+            if (n.is(ns_html,"nav")) {
+                auto type=required(a,"type",ns_epub);
+                resource_map|=has(type,"resource-map");
+            }
+            return;
+        }
+        if (depth==1) {
+            if (!n.is("http://www.idpf.org/2013/metadata","metadata")) syntax("Invalid shared metadata root.");
+            uid=required(a,"unique-identifier");
+        }
+        value.clear();
+        if (n.is(ns_dc,"identifier") && a.get("id")==uid) identified=true;
+        if (n.local=="meta" && a.get("property")=="dcterms:modified") modified=true;
+    }
+    void text(View s) override {if (!mapping && value.size()<128) value.append(s.substr(0,128));}
+    void close(QName n) override {
+        if (n.is(ns_dc,"type") && trim(value)=="edupub") ocf.edupub=true;
+    }
+    void finish() override {
+        if (mapping && (!version || !resource_map)) syntax("Expected rendition version 1.0 and a resource-map nav.");
+        if (!mapping && (!identified || !modified)) syntax("Shared metadata requires an identifier and modification date.");
+    }
+};
 } // namespace
 Container read_container(Archive& archive,Xml& xml,Log& log) {
     Container ocf;
@@ -72,6 +128,20 @@ Container read_container(Archive& archive,Xml& xml,Log& log) {
     read(container_path,"container");
     read("META-INF/encryption.xml","encryption");
     read("META-INF/signatures.xml","signatures");
+    if (ocf.roots.size()>1) {
+        auto metadata=[&](View path,bool map){
+            if (auto e=archive.find(path)) {
+                SharedMetadata doc({log,path},ocf,map);
+                xml.parse(archive,*e,doc);
+                if (!map) ocf.metadata=true;
+            } else if (map) Context{log,path}.err("RSC-007","Missing mapping document.");
+        };
+        metadata("META-INF/metadata.xml",false);
+        if (!ocf.mapping.empty()) metadata(ocf.mapping,true);
+    }
+    for (const auto* resources:{&ocf.encrypted,&ocf.obfuscated})
+        for (const auto& target:*resources) if (!archive.find(target))
+            Context{log,"META-INF/encryption.xml"}.err("RSC-007","Missing encrypted resource "+quote(target)+".");
     return ocf;
 }
 } // namespace lint

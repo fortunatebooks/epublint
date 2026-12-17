@@ -14,7 +14,6 @@ epublint_report* run(epublint_session* session,F make_input) noexcept {
             auto source=make_input();
             lint::validate(source,*result,session ? &session->cache : nullptr);
         } catch (const lint::Stop& e) {
-            if (result->issues.size()>=lint::max_issues) result->issues.pop_back();
             result->failure=lint::View(e.code)=="LINT-002";
             result->add(lint::Severity::fatal,e.code,e.path,{},e.reason);
             if (session) session->cache={};
