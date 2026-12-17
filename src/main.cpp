@@ -14,10 +14,10 @@
 
 namespace {
 using namespace std::string_view_literals;
-using Strings=std::vector<std::string>;
-namespace fs=std::filesystem;
+using Strings = std::vector<std::string>;
+namespace fs = std::filesystem;
 
-constexpr auto usage=R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
+constexpr auto usage = R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
   --json PATH    Write a report to PATH. Use - for standard output.
                  Multiple files produce one JSON object per line in input order.
   --quiet        Suppress the human-readable report.
@@ -30,109 +30,141 @@ constexpr auto usage=R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
 
 Exit 0 for no errors, 1 for findings at error or fatal level, 2 for a tool failure.
 )";
+
 std::string safe(std::string_view s) {
     std::string out(s);
-    for (char& c:out) if (static_cast<unsigned char>(c)<32 || c==127) c='?';
+    for (char& c : out)
+        if (static_cast<unsigned char>(c) < 32 || c == 127) c = '?';
     return out;
 }
+
 fs::path utf8_path(const std::string& s) {
-    return fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(s.data()),s.size()));
+    return fs::path(std::u8string_view(reinterpret_cast<const char8_t*>(s.data()), s.size()));
 }
-int error(const char* message) {std::cerr<<"epublint: "<<message<<'\n';return 2;}
+
+int error(const char* message) {
+    std::cerr << "epublint: " << message << '\n';
+    return 2;
+}
 
 struct Options {
     Strings files;
     std::string json;
-    unsigned jobs=1;
-    bool quiet=false,incremental=false,stats=false;
+    unsigned jobs = 1;
+    bool quiet = false, incremental = false, stats = false;
 };
-int parse(const Strings& args,Options& o) {
-    bool flags=true;
-    for (size_t i=1;i<args.size();++i) {
-        auto& a=args[i];
-        if (!flags || !a.starts_with('-')) {o.files.push_back(a);continue;}
-        if (a=="--") flags=false;
-        else if (a=="--version") {std::cout<<"EPUBLint "<<epublint_version()<<'\n';return 0;}
-        else if (a=="--help" || a=="-h") {std::cout<<usage;return 0;}
-        else if (a=="--quiet" || a=="-q") o.quiet=true;
-        else if (a=="--stats") o.stats=true;
-        else if (a=="--incremental") o.incremental=true;
-        else if (a=="--json") {
-            if (++i==args.size() || args[i].empty() || !o.json.empty()) return error("Expected one --json PATH.");
-            o.json=args[i];
-        } else if (a=="--jobs" || a=="-j") {
-            if (++i==args.size()) return error("Expected --jobs N.");
-            const auto& n=args[i];
-            auto [end,ec]=std::from_chars(n.data(),n.data()+n.size(),o.jobs);
-            if (ec!=std::errc{} || end!=n.data()+n.size() || o.jobs<1 || o.jobs>64)
+
+int parse(const Strings& args, Options& o) {
+    bool flags = true;
+    for (size_t i = 1; i < args.size(); ++i) {
+        auto& a = args[i];
+        if (!flags || !a.starts_with('-')) {
+            o.files.push_back(a);
+            continue;
+        }
+        if (a == "--")
+            flags = false;
+        else if (a == "--version") {
+            std::cout << "EPUBLint " << epublint_version() << '\n';
+            return 0;
+        } else if (a == "--help" || a == "-h") {
+            std::cout << usage;
+            return 0;
+        } else if (a == "--quiet" || a == "-q")
+            o.quiet = true;
+        else if (a == "--stats")
+            o.stats = true;
+        else if (a == "--incremental")
+            o.incremental = true;
+        else if (a == "--json") {
+            if (++i == args.size() || args[i].empty() || !o.json.empty())
+                return error("Expected one --json PATH.");
+            o.json = args[i];
+        } else if (a == "--jobs" || a == "-j") {
+            if (++i == args.size()) return error("Expected --jobs N.");
+            const auto& n = args[i];
+            auto [end, ec] = std::from_chars(n.data(), n.data() + n.size(), o.jobs);
+            if (ec != std::errc{} || end != n.data() + n.size() || o.jobs < 1 || o.jobs > 64)
                 return error("Job count must be between 1 and 64.");
-        } else return error("Unknown option. See --help.");
+        } else
+            return error("Unknown option. See --help.");
     }
     if (o.files.empty()) return error("Expected at least one EPUB. See --help.");
-    if (o.incremental && o.jobs!=1) return error("Incremental validation requires --jobs 1.");
+    if (o.incremental && o.jobs != 1) return error("Incremental validation requires --jobs 1.");
     return -1;
 }
+
 int execute(const Strings& args) {
     Options opts;
-    if (int code=parse(args,opts);code>=0) return code;
+    if (int code = parse(args, opts); code >= 0) return code;
     std::ofstream file;
-    std::ostream* json=nullptr;
-    if (opts.json=="-") json=&std::cout;
+    std::ostream* json = nullptr;
+    if (opts.json == "-")
+        json = &std::cout;
     else if (!opts.json.empty()) {
-        auto output=utf8_path(opts.json);
-        for (const auto& input:opts.files) {
+        auto output = utf8_path(opts.json);
+        for (const auto& input : opts.files) {
             std::error_code ec;
-            if (fs::equivalent(utf8_path(input),output,ec) ||
-                fs::absolute(utf8_path(input)).lexically_normal()==fs::absolute(output).lexically_normal())
+            if (fs::equivalent(utf8_path(input), output, ec) ||
+                fs::absolute(utf8_path(input)).lexically_normal() ==
+                    fs::absolute(output).lexically_normal())
                 return error("A report cannot overwrite an input book.");
         }
-        file.open(output,std::ios::binary|std::ios::trunc);
+        file.open(output, std::ios::binary | std::ios::trunc);
         if (!file) return error("Could not open the JSON output file.");
-        json=&file;
+        json = &file;
     }
-    int worst=0;
+    int worst = 0;
     std::optional<epublint::Session> session;
     if (opts.incremental) session.emplace();
-    std::atomic<size_t> next=0;
+    std::atomic<size_t> next = 0;
     std::mutex output;
     std::condition_variable changed;
-    size_t turn=0;
-    auto worker=[&] {
+    size_t turn = 0;
+    auto worker = [&] {
         for (;;) {
-            auto i=next.fetch_add(1,std::memory_order_relaxed);
-            if (i>=opts.files.size()) return;
-            auto& path=opts.files[i];
-            auto begin=std::chrono::steady_clock::now();
-            epublint::Report report(nullptr,&epublint_report_free);
-            const char* payload=nullptr;
+            auto i = next.fetch_add(1, std::memory_order_relaxed);
+            if (i >= opts.files.size()) return;
+            auto& path = opts.files[i];
+            auto begin = std::chrono::steady_clock::now();
+            epublint::Report report(nullptr, &epublint_report_free);
+            const char* payload = nullptr;
             try {
-                report=session ? session->validate(path.c_str()) : epublint::validate(path.c_str());
-                if (json) payload=epublint_json(report.get());
-            } catch (...) {}
-            auto elapsed=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-begin);
+                report = session ? session->validate(path.c_str()) : epublint::validate(path.c_str());
+                if (json) payload = epublint_json(report.get());
+            } catch (...) {
+            }
+            auto elapsed =
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin);
             // Each worker holds at most one report. Slow inputs cannot grow an
             // unbounded queue of completed reports behind them.
             std::unique_lock lock(output);
-            changed.wait(lock,[&]{return turn==i;});
-            int result=epublint_status(report.get());
-            if (!report || (json && !payload)) result=error("Unable to allocate a validation report.");
+            changed.wait(lock, [&] { return turn == i; });
+            int result = epublint_status(report.get());
+            if (!report || (json && !payload))
+                result = error("Unable to allocate a validation report.");
             else {
-                if (json) *json<<payload<<'\n';
-                if (result==2 || (!opts.quiet && json!=&std::cout)) {
-                    auto& stream=result==2 ? std::cerr : std::cout;
-                    stream<<safe(path)<<": "<<(result==0?"no errors":result==1?"invalid":"failed")<<'\n';
+                if (json) *json << payload << '\n';
+                if (result == 2 || (!opts.quiet && json != &std::cout)) {
+                    auto& stream = result == 2 ? std::cerr : std::cout;
+                    stream << safe(path) << ": "
+                           << (result == 0   ? "no errors"
+                               : result == 1 ? "invalid"
+                                             : "failed")
+                           << '\n';
                     epublint_finding f{};
-                    for (size_t j=0;epublint_get(report.get(),j,&f);++j) {
-                        stream<<"  "<<f.severity<<' '<<f.code;
-                        if (*f.path) stream<<' '<<safe(f.path);
-                        if (f.line) stream<<':'<<f.line<<':'<<f.column;
-                        stream<<"  "<<safe(f.message)<<'\n';
+                    for (size_t j = 0; epublint_get(report.get(), j, &f); ++j) {
+                        stream << "  " << f.severity << ' ' << f.code;
+                        if (*f.path) stream << ' ' << safe(f.path);
+                        if (f.line) stream << ':' << f.line << ':' << f.column;
+                        stream << "  " << safe(f.message) << '\n';
                     }
                 }
                 if (opts.stats)
-                    std::cerr<<"book="<<i+1<<" ms="<<elapsed.count()<<" reused="<<epublint_cache_hits(report.get())<<'\n';
+                    std::cerr << "book=" << i + 1 << " ms=" << elapsed.count()
+                              << " reused=" << epublint_cache_hits(report.get()) << '\n';
             }
-            worst=std::max(worst,result);
+            worst = std::max(worst, result);
             ++turn;
             lock.unlock();
             changed.notify_all();
@@ -141,31 +173,39 @@ int execute(const Strings& args) {
     // Let the calling thread share the work. Some Apple SDKs with C++23
     // support still lack jthread. A partial pool is sufficient if the OS
     // cannot start another thread.
-    const size_t count=std::min<size_t>(opts.jobs,opts.files.size());
+    const size_t count = std::min<size_t>(opts.jobs, opts.files.size());
     std::vector<std::thread> workers;
-    workers.reserve(count-1);
-    for (size_t i=1;i<count;++i) {
-        try { workers.emplace_back(worker); }
-        catch (...) { break; }
+    workers.reserve(count - 1);
+    for (size_t i = 1; i < count; ++i) {
+        try {
+            workers.emplace_back(worker);
+        } catch (...) {
+            break;
+        }
     }
     worker();
-    for (auto& thread:workers) thread.join();
+    for (auto& thread : workers) thread.join();
     if (json && !json->flush()) return error("Could not write the JSON report.");
-    if (file.is_open()) {file.close();if (file.fail()) return error("Could not close the JSON report.");}
+    if (file.is_open()) {
+        file.close();
+        if (file.fail()) return error("Could not close the JSON report.");
+    }
     return worst;
 }
 } // namespace
 
 #ifdef _WIN32
-int wmain(int argc,wchar_t** argv) try {
+int wmain(int argc, wchar_t** argv) try {
     Strings args;
-    for (int i=0;i<argc;++i) {
-        auto value=fs::path(argv[i]).u8string();
-        args.emplace_back(reinterpret_cast<const char*>(value.data()),value.size());
+    for (int i = 0; i < argc; ++i) {
+        auto value = fs::path(argv[i]).u8string();
+        args.emplace_back(reinterpret_cast<const char*>(value.data()), value.size());
     }
     return execute(args);
 #else
-int main(int argc,char** argv) try {
-    return execute(Strings(argv,argv+argc));
+int main(int argc, char** argv) try {
+    return execute(Strings(argv, argv + argc));
 #endif
-} catch (...) {return error("Unexpected command-line failure.");}
+} catch (...) {
+    return error("Unexpected command-line failure.");
+}

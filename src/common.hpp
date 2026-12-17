@@ -34,100 +34,139 @@ constexpr View container_path = "META-INF/container.xml";
 
 struct StringHash {
     using is_transparent = void;
+
     size_t operator()(View key) const noexcept { return std::hash<View>{}(key); }
 };
-template<typename T> using Map = std::unordered_map<std::string, T, StringHash, std::equal_to<>>;
+
+template <typename T> using Map = std::unordered_map<std::string, T, StringHash, std::equal_to<>>;
 using Set = std::unordered_set<std::string, StringHash, std::equal_to<>>;
 
-constexpr bool space(char c) { return c==' ' || c=='\t' || c=='\r' || c=='\n' || c=='\f'; }
-constexpr bool alpha(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); }
-constexpr bool digit(char c) { return c >= '0' && c <= '9'; }
-constexpr char lower(char c) { return (c >= 'A' && c <= 'Z') ? char(c + 32) : c; }
+constexpr bool space(char c) {
+    return c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f';
+}
+
+constexpr bool alpha(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
+}
+
+constexpr bool digit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+constexpr char lower(char c) {
+    return (c >= 'A' && c <= 'Z') ? char(c + 32) : c;
+}
+
 inline std::string lowercase(View text) {
     std::string s(text);
     for (char& c : s) c = lower(c);
     return s;
 }
+
 constexpr View trim(View s) {
     while (!s.empty() && space(s.front())) s.remove_prefix(1);
     while (!s.empty() && space(s.back())) s.remove_suffix(1);
     return s;
 }
+
 constexpr bool ieq(View a, View b) {
-    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
-        [](char c, char d) { return lower(c) == lower(d); });
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char c, char d) { return lower(c) == lower(d); });
 }
-template<typename... Args> constexpr bool one_of(View s, Args... values) {
+
+template <typename... Args> constexpr bool one_of(View s, Args... values) {
     return ((s == values) || ...);
 }
-template<typename F> constexpr void words(View s, F f) {
+
+template <typename F> constexpr void words(View s, F f) {
     s = trim(s);
     while (!s.empty()) {
         auto n = s.find_first_of(" \t\r\n\f");
-        f(s.substr(0,n));
+        f(s.substr(0, n));
         if (n == View::npos) break;
-        s.remove_prefix(n+1);
+        s.remove_prefix(n + 1);
         while (!s.empty() && space(s.front())) s.remove_prefix(1);
     }
 }
+
 constexpr bool has(View tokens, View token) {
     bool found = false;
-    words(tokens, [&](View t){ if (t == token) found = true; });
+    words(tokens, [&](View t) {
+        if (t == token) found = true;
+    });
     return found;
 }
+
 inline std::string quote(View s) {
     return "\"" + std::string(s.substr(0, 256)) + (s.size() > 256 ? "...\"" : "\"");
 }
-inline bool content_type(View t) { return t == xhtml || t == svg; }
+
+inline bool content_type(View t) {
+    return t == xhtml || t == svg;
+}
+
 inline bool font_type(View t) {
     return t.starts_with("font/") || t.starts_with("application/x-font-") ||
-           one_of(t,"application/vnd.ms-opentype","application/font-sfnt","application/font-woff");
+           one_of(t, "application/vnd.ms-opentype", "application/font-sfnt", "application/font-woff");
 }
+
 bool utf8(View s);
 void normalize_path(std::string& s);
 std::string clean_utf8(View s);
 
 enum class Severity : unsigned char { fatal, error, warning };
 const char* name(Severity s);
+
 struct Pos {
     u32 line = 0, column = 0;
 };
+
 struct Issue {
     Severity severity;
-    const char* code;  // literals only
+    const char* code; // literals only
     std::string path, text;
     Pos pos;
 };
+
 struct Stop {
     const char* code;
     const char* reason;
     std::string path{};
-    Severity severity=Severity::fatal;
+    Severity severity = Severity::fatal;
 };
-[[noreturn]] inline void limit(const char* what) { throw Stop{"LINT-001",what}; }
+
+[[noreturn]] inline void limit(const char* what) {
+    throw Stop{"LINT-001", what};
+}
 
 struct Log {
     std::vector<Issue> issues;
-    std::array<u64,3> totals{};
-    bool truncated=false;
+    std::array<u64, 3> totals{};
+    bool truncated = false;
     void add(Severity s, const char* code, View path, Pos pos, View message);
     void take_issues(Log& other);
-private:
+
+  private:
     Issue* sample(Severity severity);
 };
+
 struct Context {
     Log& log;
     View path;
+
     void err(const char* code, View message, Pos pos = {}) const {
-        log.add(Severity::error,code,path,pos,message);
+        log.add(Severity::error, code, path, pos, message);
     }
+
     void warn(const char* code, View message, Pos pos = {}) const {
-        log.add(Severity::warning,code,path,pos,message);
+        log.add(Severity::warning, code, path, pos, message);
     }
+
     void fatal(const char* code, View message, Pos pos = {}) const {
-        log.add(Severity::fatal,code,path,pos,message);
+        log.add(Severity::fatal, code, path, pos, message);
     }
 };
+
 struct Report : Log {
     bool failure = false;
     u32 cache_hits = 0;
@@ -139,6 +178,7 @@ struct Report : Log {
 // Bound retained metadata independently of compressed and uncompressed byte limits.
 struct Budget {
     size_t records = 0, bytes = 0;
+
     void charge(size_t n, size_t count = 1) {
         if (count > max_records - records || n > 48 * MiB - bytes)
             limit("Too many identifiers, references or metadata values.");

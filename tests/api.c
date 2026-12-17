@@ -2,14 +2,20 @@
 #include <stdio.h>
 #include <string.h>
 
-#define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr); return 1; } } while (0)
+#define CHECK(expr)                                                                                        \
+    do {                                                                                                   \
+        if (!(expr)) {                                                                                     \
+            fprintf(stderr, "Failed at line %d: %s\n", __LINE__, #expr);                                   \
+            return 1;                                                                                      \
+        }                                                                                                  \
+    } while (0)
 
 int main(void) {
-    const char invalid[] = {0x50,0x4b,0x03,0x04};
+    const char invalid[] = {0x50, 0x4b, 0x03, 0x04};
     epublint_finding finding;
-    epublint_session *session = epublint_session_new();
+    epublint_session* session = epublint_session_new();
     CHECK(session && epublint_abi_version() == EPUBLINT_ABI_VERSION);
-    epublint_report *r = epublint_validate_bytes(session, invalid, sizeof invalid);
+    epublint_report* r = epublint_validate_bytes(session, invalid, sizeof invalid);
     epublint_session_reset(session);
     epublint_session_free(session);
     CHECK(r && epublint_status(r) == EPUBLINT_INVALID);
