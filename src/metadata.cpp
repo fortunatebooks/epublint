@@ -104,7 +104,8 @@ void Metadata::property(Context c,View name,View refinement,View value,Pos at) {
         c.warn("OPF-086","Deprecated metadata property "+quote(name)+".",at);
         return;
     }
-    if (one_of(name,"alternate-script","media:duration","media:narrator","dcterms:modified") ||
+    if (one_of(name,"alternate-script","media:duration","media:narrator","dcterms:modified",
+               "pageBreakSource","source-language","target-language") ||
         accessibility_term(name)) return;
     if (name.find(':')==View::npos || name.starts_with("rendition:") || name.starts_with("media:") ||
         name.starts_with("a11y:"))

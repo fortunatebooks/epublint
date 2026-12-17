@@ -83,7 +83,7 @@ struct PackageReader final : Visitor {
         unique=trim(a.get("unique-identifier"));
         if (unique.empty()) err("OPF-048","The package needs a unique-identifier.",pos());
         if (v3) prefixes_in(a.get("prefix"));
-        if (a.contains("lang",ns_xml) && !language(a.get("lang",ns_xml)))
+        if (!a.get("lang",ns_xml).empty() && !language(a.get("lang",ns_xml)))
             err("OPF-092","Invalid language tag on package.",pos());
         if (a.contains("dir") && !one_of(a.get("dir"),"auto","ltr","rtl")) syntax("Invalid package direction.");
     }
@@ -307,7 +307,7 @@ struct PackageReader final : Visitor {
         if (target.scheme==Scheme::data) err("RSC-029","Package links cannot use data URLs.",pos());
         if (!guide) {
             auto rel=required(a,"rel");
-            if (a.contains("hreflang") && !language(a.get("hreflang"))) err("OPF-092","Invalid hreflang.",pos());
+            if (!a.get("hreflang").empty() && !language(a.get("hreflang"))) err("OPF-092","Invalid hreflang.",pos());
             bool record=has(rel,"record"), voicing=has(rel,"voicing");
             if (record && a.contains("refines")) syntax("Record links must describe the publication.");
             if (voicing && !a.contains("refines")) syntax("A voicing link must refine a metadata property.");
@@ -346,7 +346,7 @@ struct PackageReader final : Visitor {
         }
         if (depth==1) {package(n,a);return;}
         if (unknown_version) return;
-        if (v3 && a.contains("lang",ns_xml) && !language(a.get("lang",ns_xml)))
+        if (v3 && !a.get("lang",ns_xml).empty() && !language(a.get("lang",ns_xml)))
             err("OPF-092","Invalid xml:lang on package element.",pos());
         if (depth==2) {group(n,a);return;}
         if (depth==3) {

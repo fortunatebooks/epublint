@@ -1,65 +1,211 @@
 # EPUBLint
 
-An independent EPUB 2 and EPUB 3 validator for editors, export pipelines and
-command-line use. Written in C++23 and licensed under MIT.
+[![Build and test](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml/badge.svg)](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-**Early release.** Coverage is still growing. Use
-[EPUBCheck](https://www.w3.org/publishing/epubcheck/) for final conformance
-checks. A clean EPUBLint report only covers the implemented rules.
+Check EPUB 2 and EPUB 3 files from a terminal, an export pipeline or an editor.
+EPUBLint is an independent C++23 implementation with a small native executable,
+a C ABI, a C++ wrapper and a [Rust binding](bindings/rust/epublint.rs). It runs
+offline and can check an in-memory export before you write it to disk.
 
-## Quick start
+**Early release.** EPUBLint checks a growing set of rules. A clean result
+covers those rules only. Keep
+[EPUBCheck](https://www.w3.org/publishing/epubcheck/) in workflows that need
+final publication conformance. The two tools can disagree on both findings
+and severity.
 
-Use CMake 3.24 or newer, a C++23 compiler and Python 3.9+ for tests. The default build downloads
-checksum-pinned dependencies. Use the system dependencies option for offline builds.
+## Build from source
+
+Use CMake 3.24+, a toolchain with C++23 support, and Python 3.9+ for the tests.
+The default configuration downloads four release archives and verifies their
+SHA-256 hashes. There is no Java or Python runtime dependency.
 
 ```sh
+git clone https://github.com/fortunatebooks/epublint.git
+cd epublint
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
-build/epublint book.epub
-build/epublint book.epub --json report.json --quiet
-build/epublint --jobs 4 --json - one.epub two.epub
-build/epublint --incremental --stats export-1.epub export-2.epub
+cmake --install build --config Release --prefix stage
+stage/bin/epublint --version
 ```
 
-On multi-configuration generators, look in `build/Release`. Exit codes are 0 for a check
-without errors, 1 for errors or fatal findings, and 2 for an invocation or I/O failure.
-Batch JSON is newline-delimited, in input order. For embedding, use the
-[C API](include/epublint/epublint.h) or the [C++ wrapper](include/epublint/epublint.hpp).
+Use `stage/bin/epublint.exe` on Windows. The examples below assume the
+executable is on your path. With a single-configuration generator, you can
+also run `build/epublint` directly. A multi-configuration generator typically
+puts it under `build/Release`.
 
-## Design
-
-- Read the ZIP directory once. Verify paths and local headers before processing
-  resources. Reuse decompression buffers and stream large entries in small blocks
-  to keep memory independent of the size of a cover or audio track.
-- Drive native rules from namespace-aware XML events. Discard prose as it passes.
-  Keep compact summaries of IDs, links, document features and diagnostics.
-- Resolve references after all targets are known. A shared stylesheet is parsed
-  once. A link to a later chapter can be checked without reopening either chapter.
-- Give applications a synchronous C ABI for file paths and in-memory exports.
-  Keep process startup, threads and JSON formatting optional.
-- Test against the [EPUB specification](https://www.w3.org/TR/epub-33/), real
-  publications and deliberately broken inputs. Compare correctness alongside
-  wall time and peak resident memory.
-
-## Test tooling
-
-The optional tools run separately from the native validator. No books are bundled.
-Use `python3 tools/pack.py SOURCE OUTPUT` on a local tree of expanded publications
-to create numbered ZIPs and print their paths. The output directory must be fresh.
-Pass one path per line to a warmed instance of EPUBCheck 5.4.0 with JDK 17 or later.
+## Check a book
 
 ```sh
-mkdir -p build/oracle
-javac -cp "$JAR" -d build/oracle tools/Oracle.java
-java -cp "build/oracle:$JAR" Oracle < paths.txt
+epublint draft.epub
+epublint --quiet --json report.json draft.epub
+epublint --json - -- draft.epub
 ```
 
-Each row contains elapsed nanoseconds, a tab, then comma-separated severity and
-message ID pairs. Keep paths, books and individual findings private unless their
-owners explicitly permit redistribution.
+Findings include an ID, severity, message and, where available, the path
+*inside* the EPUB and a one-based line and column. For example, a link pointing
+to a missing section might produce the following line.
+
+```text
+  ERROR RSC-012 nav.xhtml:5:9  No ID "start" in "text.xhtml".
+```
+
+Exit status **0** allows warnings, **1** indicates validation errors or a
+fatal finding, and **2** means the tool could not complete the operation.
+Treat a fatal finding as an incomplete check. `--json -` reserves standard
+output for UTF-8 JSON. The [report contract](docs/embedding.md) describes
+the fields, the sample limit and error handling.
+
+### Check a collection
+
+```sh
+epublint --jobs 4 --json - first.epub second.epub third.epub
+```
+
+Each worker validates a book independently. Reports are written in input
+order, one JSON object per line. Output buffering is limited to one report
+per worker. Choose the number of workers according to available memory.
+The default is one and the maximum is 64.
+
+### Check successive edits
+
+```sh
+epublint --incremental --stats original.epub revision.epub corrected.epub
+```
+
+This keeps one session alive for the life of the process. `--stats` prints
+per-book timings and the number of reused resources to standard error. The
+cache is in memory and applies to consecutive revisions. Use `--jobs 1` here.
+Applications can keep the session alive between exports.
+
+## Embed it
+
+The same engine drives the CLI and the library. A C++ application using CMake
+can add the source tree to its build and link `epublint::epublint`. Consumers
+of a shared library can link against the installed C ABI.
+
+```cpp
+#include <epublint/epublint.hpp>
+#include <iostream>
+
+int main() {
+    epublint::Session editor;
+    auto report = editor.validate("draft.epub");
+    std::cout << epublint::json(report) << '\n';
+    return epublint_status(report.get());
+}
+```
+
+* [Embedding guide](docs/embedding.md) covers sidecar commands, the Rust
+  worker pattern, packaging, ownership and JSON.
+* [C](examples/validate.c), [C++](examples/validate.cpp) and
+  [Rust](examples/validate.rs) examples are built in CI.
+* The [C ABI](include/epublint/epublint.h) supports both file paths and
+  immutable byte buffers. The [C++ wrapper](include/epublint/epublint.hpp)
+  provides scoped ownership. No library handles have to cross a C++ ABI.
+
+## What gets checked
+
+| Layer | Examples of implemented checks |
+| --- | --- |
+| ZIP and container | First entry and mimetype, directory and local headers, file names, CRCs, package discovery and rendition selection |
+| OPF package | Required metadata, identifiers, refinements, language and timestamp syntax, manifest properties, fallbacks and spine order |
+| Content | XML well-formedness, namespaces, selected XHTML structure and attributes, duplicate IDs, ARIA references, fixed-layout viewports |
+| Navigation and media | Tables of contents, navigation targets, EPUB 2 NCX, SVG references, SMIL overlay relationships, selected image and font signatures |
+| CSS and links | Rule and declaration structure, comments, escapes, imports, URLs, missing resources, fragment targets and remote-resource restrictions |
+
+The engine uses familiar
+[EPUBCheck diagnostic IDs](https://www.w3.org/publishing/epubcheck/docs/messages/)
+where a check corresponds to one of them. `LINT-` IDs describe local checks
+or operational limits. There is no general RELAX NG, XPath or Schematron
+interpreter. The HTML, CSS, media, accessibility and profile rules are
+partial. EPUBLint does not render pages, execute scripts, fetch URLs, decrypt
+protected content or certify accessibility.
+
+## Why it works this way
+
+**Index the ZIP before reading content.** A bounded central directory gives
+each resource an offset, size and compression method. Local headers and
+entry boundaries are checked before normal content processing. Memory input
+can be borrowed directly. File input uses reusable read buffers so a large
+illustrated book does not have to be resident at once.
+
+**Keep small resources fast and large resources bounded.** Stored entries
+can pass straight to a consumer. For common Deflate members up to 2 MiB the
+engine uses libdeflate and reuses its output buffer. Larger entries go through
+zlib in 64 KiB blocks. Only the first bytes are needed for binary signature
+checks, but the stream is still consumed to check its size and CRC. This
+costs time on some image- and font-heavy books.
+
+**Compile known rules.** The HTML vocabulary and attribute sets become
+lookup tables at compile time. Element flags carry ancestor constraints
+through the XML event stream. Native functions handle metadata cardinality,
+layout and the relationships between documents. The compiler does this work
+once, with no schema initialization on each invocation.
+
+**Keep the facts, discard the prose.** A namespace-aware Expat parser is
+reset between documents. The reader consumes element events and releases
+local state at the end of a chapter. A publication retains identifiers,
+references, feature flags and other facts needed for later checks. CSS is
+analyzed on the stylesheet itself, independently of how many chapters include
+it. Unicode paths use utf8proc for normalization and case folding.
+
+**Resolve links after parsing.** Forward links, fallbacks and overlays need
+a view of the publication. A final graph pass checks them without reopening
+the target documents. This also lets a changed chapter invalidate a link in
+a chapter whose own bytes are unchanged.
+
+**Reuse only verifiable work.** Incremental sessions retain selected clean
+resource summaries. They compare the compressed bytes as well as the media
+type, EPUB version, navigation context, method, sizes and CRC. Reusing a
+timestamp or CRC alone could miss a changed resource. The container, package
+and cross-document checks always run again. Stateless checks avoid cache
+storage entirely.
+
+**Make expensive output optional.** Native clients can iterate findings
+without creating a JSON string. Reports own their data. Applications control
+worker lifetimes, so linking the library does not start background threads.
+
+## Build options
+
+| CMake option | Top-level default | Purpose |
+| --- | --- | --- |
+| `EPUBLINT_BUILD_CLI` | ON | Standalone executable |
+| `EPUBLINT_BUILD_SHARED` | ON | Shared C library and installed headers |
+| `EPUBLINT_BUILD_TESTS` | ON | C and Python regression tests |
+| `EPUBLINT_BUILD_EXAMPLES` | OFF | C and C++ sample programs |
+| `EPUBLINT_LTO` | OFF | Link-time optimization in Release builds where supported |
+| `EPUBLINT_SYSTEM_DEPS` | OFF | Use installed Expat 2.6+, zlib, libdeflate and utf8proc |
+
+As a CMake subproject only the static library is enabled by default. For an
+offline system build, use `-DEPUBLINT_SYSTEM_DEPS=ON` and provide `pkg-config`
+entries for `libdeflate` and `libutf8proc`. For pinned offline builds, point
+`FETCHCONTENT_SOURCE_DIR_EXPAT`, `FETCHCONTENT_SOURCE_DIR_LIBDEFLATE`,
+`FETCHCONTENT_SOURCE_DIR_UTF8PROC` and `FETCHCONTENT_SOURCE_DIR_ZLIB` at
+the corresponding unpacked source directories. Release URLs and hashes live
+in [Dependencies.cmake](cmake/Dependencies.cmake).
+
+## Tests and measurements
+
+Tests generate original miniature books with placeholder text at runtime.
+External validation tools, sample publications, user books and individual
+reports are never required to build the project.
+
+* [Paired CLI benchmark](tools/benchmark.py) runs both EPUBLint and an
+  independently installed epubveri, measuring wall time and peak RSS for each
+  child process on Linux or macOS.
+* [Editor benchmark](tools/session_benchmark.py) alternates revisions of a
+  synthetic 100-chapter book and checks the cached report against a fresh one.
+* [EPUBCheck harness](tools/Oracle.java) keeps a JVM alive across a corpus.
+  [compare.py](tools/compare.py) compares verdicts, diagnostic sets and counts.
+  [pack.py](tools/pack.py) packages expanded test trees.
+
+When reporting a bug, a minimal generated input, the version, expected
+result and actual diagnostic IDs are usually enough. Please keep private
+publications, local paths and unredacted reports out of issues and commits.
 
 ## License
 
-[MIT](LICENSE). The default build links the libraries listed in
-[third-party notices](THIRD_PARTY.md).
+[MIT](LICENSE). When distributing a build, include the
+[third-party notices](THIRD_PARTY.md) for linked dependencies.

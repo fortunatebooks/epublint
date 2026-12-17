@@ -96,6 +96,10 @@ class CliTest(unittest.TestCase):
         self.check(metadata(subject + term + authority))
         self.check(metadata(subject + term), "RSC-005")
         self.check(metadata(subject + authority), "RSC-005")
+        self.check(metadata('<meta property="pageBreakSource">urn:example:print</meta>'))
+        self.check(metadata('<meta property="source-language">en</meta>'
+                            '<meta property="target-language">it</meta>'))
+        self.check(metadata('<dc:creator xml:lang="">A</dc:creator>'))
         self.check(metadata('<meta property="something">text</meta>'), "OPF-027")
         self.check(metadata('<meta property="media:other">text</meta>'), "OPF-027")
         self.check(metadata('<meta property="rendition:flow">auto</meta>' * 2), "RSC-005")
