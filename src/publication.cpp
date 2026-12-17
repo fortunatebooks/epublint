@@ -178,7 +178,7 @@ struct Publication {
                 else if (!content_type(target->type)) pkg.err("OPF-032","The guide must link to content documents.",link.pos);
                 if (!zip.find(link.path)) pkg.err("RSC-007","Missing guide resource "+quote(link.path)+".",link.pos);
             } else {
-                if (target && !link.embedded) pkg.err("OPF-067","Resource is both a metadata link and a manifest item.",link.pos);
+                if (target && !target->in_spine && !link.embedded) pkg.err("OPF-067","Resource is both a metadata link and a manifest item.",link.pos);
                 if (!zip.find(link.path)) pkg.warn("RSC-007w","Linked metadata resource is missing.",link.pos);
             }
         }

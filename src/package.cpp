@@ -1,4 +1,5 @@
 #include "book.hpp"
+#include "metadata.hpp"
 
 namespace lint {
 namespace {
@@ -25,12 +26,14 @@ struct PackageReader final : Visitor {
     Budget& budget;
     Set ids, prefixes, durations;
     Map<std::string> refinements;
+    Metadata facts;
+    std::vector<std::pair<std::string,Pos>> fallback_styles;
     std::vector<std::pair<std::string,Pos>> refined;
     std::string unique, element, value, id, property, refines, scheme, section, page_map;
     Pos at;
     unsigned titles=0, languages=0, identifiers=0, modified=0, nav=0, covers=0, phase=0;
-    unsigned metadata=0, manifest=0, spine=0, layouts=0, children=0, data_nav=0;
-    bool duration=false, unknown_version=false;
+    unsigned metadata=0, manifest=0, spine=0, dates=0, children=0, data_nav=0;
+    bool duration=false, unknown_version=false, has_ncx=false, roll=false;
 
     PackageReader(Context c,Package& pkg,Budget& b)
         : Visitor(c,opf,true),book(pkg),budget(b) {}
@@ -53,7 +56,10 @@ struct PackageReader final : Visitor {
             auto uri=s.substr(0,s.find_first_of(" \t\r\n"));
             if (uri.empty()) err("OPF-005","A vocabulary URI is required.",pos());
             else if (uri.find(':')==View::npos) err("OPF-006","Use an absolute vocabulary URI.",pos());
-            if (uri==ns_dc) err("OPF-007c","Do not bind a prefix to the Dublin Core elements namespace.",pos());
+            if (one_of(uri,"http://idpf.org/epub/vocab/package/meta/#","http://idpf.org/epub/vocab/package/link/#",
+                       "http://idpf.org/epub/vocab/package/item/#","http://idpf.org/epub/vocab/package/itemref/#"))
+                err("OPF-007b","Do not redeclare a default package vocabulary.",pos());
+            else if (uri==ns_dc) err("OPF-007c","Do not bind a prefix to the Dublin Core elements namespace.",pos());
             else if (!uri.empty()) prefixes.emplace(key);
             s.remove_prefix(uri.size());
             while (!s.empty() && space(s[0])) s.remove_prefix(1);
@@ -87,6 +93,7 @@ struct PackageReader final : Visitor {
         if (n.uri!=ns_opf) {syntax("A package child uses the wrong namespace.");return;}
         if (section=="metadata") {
             if (++metadata!=1 || phase) syntax("Metadata must appear once, before the manifest.");
+            if (v3 && *a.data) syntax("The metadata element does not take attributes.");
             phase=1;
         } else if (section=="manifest") {
             if (++manifest!=1 || phase!=1) syntax("The manifest must follow metadata.");
@@ -110,6 +117,7 @@ struct PackageReader final : Visitor {
             }
             if (section=="collection") {
                 auto role=required(a,"role");
+                if (one_of(role,"index-group","manifest")) syntax("This collection must be nested in a parent collection.");
                 budget.charge(role.size());
                 book.collections.push_back({std::string(role),pos(),{},false});
             }
@@ -119,6 +127,10 @@ struct PackageReader final : Visitor {
         at=pos(); id=trim(a.get("id")); value.clear(); property.clear(); refines.clear(); scheme.clear();
         if (n.uri==ns_dc) {
             element=n.local;
+            if (v3 && !id.empty()) facts.kinds.emplace(id,element);
+            if (v3 && n.local=="date" && ++dates>1) syntax("Use at most one dc:date in EPUB 3.");
+            if (auto role=a.get("role",ns_opf); !v3 && role.data() && !marc_role(role))
+                err("OPF-052","Expected a MARC relator code.",at);
             if (!one_of(n.local,"title","identifier","language","date","subject","source","creator",
                 "contributor","description","publisher","rights","format","relation","coverage","type"))
                 syntax("Unknown Dublin Core metadata element.");
@@ -135,7 +147,15 @@ struct PackageReader final : Visitor {
         element="meta";
         if (a.contains("property") && v3) {
             property=required(a,"property");
-            if (a.get("scheme").starts_with("xsd:")) warn("OPF-086c","The xsd prefix is deprecated.",pos());
+            if (!id.empty()) facts.kinds.emplace(id,property);
+            if (auto code=a.get("scheme");code.data()) {
+                if (code.starts_with("xsd:")) warn("OPF-086c","The xsd prefix is deprecated.",pos());
+                if (code.find_first_of(" \r\n\t")!=View::npos) {
+                    err("OPF-025","Supply one vocabulary term for scheme.",at);
+                    syntax("A scheme cannot be a list.");
+                } else if (code.find(':')==View::npos) err("OPF-027","Use a prefixed vocabulary term for scheme.",at);
+                else check_prefix(code);
+            }
             check_prefix(property);
             if (property.find(' ')!=View::npos) err("OPF-025","A meta element must describe one property.",at);
             refines=a.get("refines");
@@ -179,25 +199,25 @@ struct PackageReader final : Visitor {
         } else if (element=="source") book.source=s;
         else if (element=="meta") {
             if (property.empty()) return;
+            facts.property(*this,property,refines,s,at);
             if (property=="dcterms:modified") {
                 if (refines.empty()) ++modified;
                 if (!date_time(s,true)) err("RSC-005","Use UTC YYYY-MM-DDThh:mm:ssZ for dcterms:modified.",at);
             } else if (property=="rendition:layout") {
-                book.fixed=s=="pre-paginated" || s=="roll";
-                if (++layouts>1 || !one_of(s,"pre-paginated","reflowable","roll") || !refines.empty())
-                    err("RSC-005","Invalid rendition:layout metadata.",at);
-            } else if (property=="rendition:orientation" && !one_of(s,"landscape","portrait","auto"))
-                err("RSC-005","Invalid rendition orientation.",at);
-            else if (property=="rendition:spread" && !one_of(s,"none","landscape","portrait","both","auto"))
-                err("RSC-005","Invalid rendition spread.",at);
-            else if (property=="source-of" && s=="pagination") book.pagination_source=true;
+                roll=s=="roll";
+                book.fixed=s=="pre-paginated" || roll;
+            } else if (property=="source-of" && s=="pagination") book.pagination_source=true;
             else if (property=="media:duration") {
                 if (refines.empty()) duration=true;
                 else durations.insert(refines.substr(1));
             } else if (property=="media:active-class") book.active_class=s;
             else if (property=="media:playback-active-class") book.playback_class=s;
         }
-        if (s.empty() && (v3 || one_of(element,"title","language","identifier"))) err("RSC-005","Empty "+quote(element)+" metadata.",at);
+        if (s.empty()) {
+            if (v3 || element=="identifier") err("RSC-005","Empty "+quote(element)+" metadata.",at);
+            else if (element=="date") err("OPF-054","Empty EPUB 2 date.",at);
+            else if (element=="title" || element=="language") warn("OPF-055","Empty "+quote(element)+" metadata.",at);
+        }
     }
     void item(Attrs a) {
         if (book.items.size()>=max_entries) limit("Too many manifest items.");
@@ -212,6 +232,11 @@ struct PackageReader final : Visitor {
         Item resource;
         resource.id=key; resource.path=std::move(target.path); resource.type=lowercase(type);
         resource.remote=!target.local(); resource.pos=pos();
+        has_ncx|=type==ncx;
+        if (auto style=a.get("fallback-style");style.data()) {
+            if (v3) syntax("fallback-style is an EPUB 2 attribute.");
+            else fallback_styles.emplace_back(style,pos());
+        }
         resource.fallback=trim(a.get("fallback"));
         resource.overlay=trim(a.get("media-overlay"));
         if (!v3 && (a.contains("properties") || a.contains("media-overlay"))) syntax("EPUB 3 attribute in EPUB 2 manifest.");
@@ -251,7 +276,15 @@ struct PackageReader final : Visitor {
         auto linear=a.get("linear");
         if (linear.data() && !one_of(linear,"yes","no")) syntax("linear must be yes or no.");
         auto props=a.get("properties");
+        u32 override_groups=0;
         words(props,[&](View property_name){
+            for (auto [prefix,bit]:{std::pair{"rendition:flow-"sv,1u},{"rendition:orientation-"sv,2u},
+                                    {"rendition:spread-"sv,4u},{"rendition:layout-"sv,8u}}) {
+                if (property_name.starts_with(prefix)) {
+                    if (override_groups&bit) syntax("Repeated or conflicting rendition override.");
+                    override_groups|=bit;
+                }
+            }
             if (property_name=="rendition:align-x-center") warn("OPF-086","The align-x-center override is deprecated.",pos());
             if (!one_of(property_name,"page-spread-left","page-spread-right") && property_name.find(':')==View::npos)
                 err("OPF-027","Unknown spine property "+quote(property_name)+".",pos());
@@ -262,8 +295,8 @@ struct PackageReader final : Visitor {
         std::optional<bool> fixed;
         if (has(props,"rendition:layout-pre-paginated") || has(props,"rendition:layout-roll")) fixed=true;
         if (has(props,"rendition:layout-reflowable")) {
-            if (fixed.has_value()) syntax("Contradictory layout overrides.");
-            fixed=false;
+            if (roll) syntax("A roll layout cannot be overridden as reflowable.");
+            else fixed=false;
         }
         budget.charge(key.size());
         book.spine.push_back({std::string(key),pos(),linear!="no",fixed});
@@ -271,8 +304,28 @@ struct PackageReader final : Visitor {
     void link(Attrs a,bool guide) {
         auto href=required(a,"href");
         auto target=resolve(*this,pos(),path,href,v3);
+        if (target.scheme==Scheme::data) err("RSC-029","Package links cannot use data URLs.",pos());
         if (!guide) {
             auto rel=required(a,"rel");
+            if (a.contains("hreflang") && !language(a.get("hreflang"))) err("OPF-092","Invalid hreflang.",pos());
+            bool record=has(rel,"record"), voicing=has(rel,"voicing");
+            if (record && a.contains("refines")) syntax("Record links must describe the publication.");
+            if (voicing && !a.contains("refines")) syntax("A voicing link must refine a metadata property.");
+            auto type=a.get("media-type");
+            if ((record || voicing) && type.empty()) err("OPF-094","A record or voicing link requires a media type.",pos());
+            if (voicing && !type.empty() && !type.starts_with("audio/")) err("OPF-095","Expected an audio media type for voicing.",pos());
+            if (a.contains("properties")) {
+                words(required(a,"properties"),[&](View term){
+                    if (term=="onix") return;
+                    if (term.find(':')==View::npos) err("OPF-027","Unknown link property "+quote(term)+".",pos());
+                    else check_prefix(term);
+                });
+            }
+            words(rel,[&](View term){
+                if (term.find(':')!=View::npos) check_prefix(term);
+                if (term.starts_with("a11y:") && !accessibility_term(term))
+                    err("OPF-027","Unknown accessibility link term.",pos());
+            });
             if (has(rel,"alternate") && rel!="alternate") err("OPF-089","Use alternate alone.",pos());
             if (target.local() && !a.contains("media-type"))
                 err("OPF-093","Local metadata links need a media-type.",pos());
@@ -293,6 +346,8 @@ struct PackageReader final : Visitor {
         }
         if (depth==1) {package(n,a);return;}
         if (unknown_version) return;
+        if (v3 && a.contains("lang",ns_xml) && !language(a.get("lang",ns_xml)))
+            err("OPF-092","Invalid xml:lang on package element.",pos());
         if (depth==2) {group(n,a);return;}
         if (depth==3) {
             ++children;
@@ -305,8 +360,11 @@ struct PackageReader final : Visitor {
                         err("OPF-076","Preview links cannot use EPUB CFI fragments.",pos());
                     budget.charge(target.path.size());
                     collection.links.emplace_back(std::move(target.path));
-                } else if (n.is(ns_opf,"collection") && a.get("role")=="manifest")
-                    collection.manifest=true;
+                } else if (n.is(ns_opf,"collection")) {
+                    auto sub=required(a,"role");
+                    if (sub=="manifest") collection.manifest=true;
+                    if (collection.role=="index" && sub!="index-group") syntax("Only index-group collections may occur inside an index.");
+                }
             }
             else if (section=="manifest") {
                 if (n.is(ns_opf,"item")) item(a);
@@ -318,7 +376,9 @@ struct PackageReader final : Visitor {
                 if (n.is(ns_opf,"reference")) link(a,true);
                 else syntax("Expected guide reference.");
             }
-        } else if (one_of(section,"manifest","spine","metadata","guide"))
+        } else if (section=="collection" && !book.collections.empty() && book.collections.back().role=="index" &&
+                   n.is(ns_opf,"collection")) syntax("An index-group cannot contain more collections.");
+        else if (one_of(section,"manifest","spine","metadata","guide"))
             syntax("Unexpected nested element in "+quote(section)+".");
     }
     void text(View s) override {
@@ -345,6 +405,12 @@ void PackageReader::finish() {
     if (!unique.empty() && book.uid.empty()) err("OPF-030","unique-identifier must select a dc:identifier.");
     if (book.items.empty() || book.spine.empty()) syntax("Manifest and spine must not be empty.");
     if (v3 && modified!=1) syntax("Provide exactly one unrefined dcterms:modified timestamp.");
+    facts.finish(*this);
+    if (v3 && has_ncx && book.toc.empty()) syntax("Set the spine toc attribute when providing an NCX.");
+    if (book.edupub && !facts.accessibility) syntax("EDUPUB requires a declared accessibility feature.");
+    for (const auto& [target,where]:fallback_styles) {
+        if (!book.identifier(target)) err("OPF-041","Unknown fallback-style identifier.",where);
+    }
     if (v3 && nav!=1) syntax("Exactly one manifest item must have the nav property.");
     if (data_nav>1) syntax("At most one data navigation document is allowed.");
     if (book.preview) {

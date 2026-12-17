@@ -78,6 +78,46 @@ class CliTest(unittest.TestCase):
             with self.subTest(old=old, code=code):
                 self.check(changed(book(), OPF, old, new), code)
 
+    def test_refinements(self):
+        def metadata(text):
+            return changed(book(), OPF, '</metadata>', text + '</metadata>')
+        self.check(metadata('<meta property="title-type" refines="#uid">main</meta>'), "RSC-005")
+        self.check(metadata('<meta property="title-type">main</meta>'), "RSC-005")
+        self.check(metadata('<meta property="identifier-type" refines="#uid">ISBN</meta>'))
+        self.check(metadata('<meta property="identifier-type" refines="#uid">ISBN</meta>' * 2), "RSC-005")
+        self.check(metadata('<meta property="collection-type" refines="#c">series</meta>'
+                            '<meta property="belongs-to-collection" id="c">Books</meta>'))
+        self.check(metadata('<meta property="role" refines="#a">aut</meta>'
+                            '<dc:creator id="a">A</dc:creator>'
+                            '<meta property="role" refines="#a">ill</meta>'))
+        subject = '<dc:subject id="s">Books</dc:subject>'
+        term = '<meta property="term" refines="#s">x</meta>'
+        authority = '<meta property="authority" refines="#s">code</meta>'
+        self.check(metadata(subject + term + authority))
+        self.check(metadata(subject + term), "RSC-005")
+        self.check(metadata(subject + authority), "RSC-005")
+        self.check(metadata('<meta property="something">text</meta>'), "OPF-027")
+        self.check(metadata('<meta property="media:other">text</meta>'), "OPF-027")
+        self.check(metadata('<meta property="rendition:flow">auto</meta>' * 2), "RSC-005")
+        self.check(metadata('<meta property="rendition:spread" refines="#ch">landscape</meta>'), "RSC-005")
+        self.check(metadata('<dc:date>2026-05-01</dc:date>' * 2), "RSC-005")
+        self.check(metadata('<dc:creator xml:lang="xy_JP">Test</dc:creator>'), "OPF-092")
+        self.check(metadata('<link rel="record" href="https://example.com/book"/>'), "OPF-094")
+        self.check(metadata('<link rel="voicing" href="https://example.com/book" '
+                            'media-type="text/plain" refines="#uid"/>'), "OPF-095")
+        self.check(metadata('<link rel="record" href="data:text/plain,book" media-type="text/plain"/>'), "RSC-029")
+        self.check(changed(book(), OPF, 'idref="ch"',
+                           'idref="ch" properties="rendition:flow-auto rendition:flow-paginated"'), "RSC-005")
+
+    def test_legacy_metadata(self):
+        field = '<dc:creator xmlns:o="http://www.idpf.org/2007/opf" o:role="aut">A</dc:creator>'
+        orig = changed(book(False), OPF, '</metadata>', field + '</metadata>')
+        self.check(orig)
+        self.check(changed(orig, OPF, 'o:role="aut"', 'o:role="unknown"'), "OPF-052")
+        self.check(changed(orig, OPF, '<dc:title>One', '<dc:title>'), "OPF-055", warning=True)
+        self.check(changed(orig, OPF, '</metadata>', '<dc:date/></metadata>'), "OPF-054")
+        self.check(changed(orig, OPF, 'id="ch"', 'id="ch" fallback-style="missing"'), "OPF-041")
+
     def test_xhtml(self):
         examples = [
             ('<p id="start"><div /></p>', "RSC-005"),

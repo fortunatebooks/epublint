@@ -18,7 +18,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)
 add_library(epublint_core OBJECT
   src/api.cpp src/archive.cpp src/report.cpp src/url.cpp src/xml.cpp
-  src/container.cpp src/package.cpp src/content.cpp src/css.cpp src/publication.cpp)
+  src/container.cpp src/metadata.cpp src/package.cpp src/content.cpp src/css.cpp src/publication.cpp)
 target_compile_features(epublint_core PRIVATE cxx_std_23)
 set_target_properties(epublint_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(epublint_core PRIVATE include)
