@@ -286,18 +286,22 @@ void Publication::graph(Package& book) {
         u32 actual=doc.features;
         Target base;
         if (!doc.base.empty()) base=resolve(c,{},item.path,doc.base,book.v3);
-        View origin=doc.base.empty() ? View(item.path) : View(base.path);
+        auto resolve_ref=[&](const Ref& r) {
+            // Earlier head links were encountered before the base declaration.
+            bool use_base=!doc.base.empty() && size_t(&r-doc.refs.data())>=doc.base_from;
+            View origin=use_base ? View(base.path) : View(item.path);
+            return resolve(c,r.pos,origin,r.url,book.v3,use_base && base.scheme==Scheme::remote);
+        };
         std::array<std::pair<u32,u32>,2> last{};
         std::unordered_set<u32> audio_groups;
         for (const auto& ref:doc.refs) if (ref.role==Role::audio_source) {
-            auto dest=resolve(c,ref.pos,origin,ref.url,book.v3);
+            auto dest=resolve_ref(ref);
             auto resource=book.find(dest.path);
             if (resource && (supported(resource->type) || resource->fallback_core)) audio_groups.insert(ref.group);
         }
         for (const auto& r:doc.refs) {
-            auto target=resolve(c,r.pos,origin,r.url,book.v3);
+            auto target=resolve_ref(r);
             if (target.scheme==Scheme::invalid) continue;
-            if (base.scheme==Scheme::remote && target.local()) target.scheme=Scheme::remote;
             const auto role=r.role;
             bool link=hyperlink(role);
             if (target.scheme==Scheme::data) {
@@ -309,6 +313,7 @@ void Publication::graph(Package& book) {
             if (target.path==book.path && target.fragment.starts_with("epubcfi(")) continue;
             auto dest=book.find(target.path);
             if (!target.local()) {
+                if (role==Role::metadata) continue;
                 if (link) {
                     if (dest) c.err("RSC-006","A manifested hyperlink target must be local.",r.pos);
                     if (role==Role::nav || role==Role::page || role==Role::landmark)
@@ -344,7 +349,7 @@ void Publication::graph(Package& book) {
                     c.err(role==Role::search ? "RSC-021" : "RSC-010","Link target is not a content document.",r.pos);
                 else if (!book.spine.empty() && !dest->in_spine && dest!=&item && !(dest->properties&Nav))
                     c.err("RSC-011","Linked document is outside the spine: "+quote(target.path)+".",r.pos);
-                if (dest!=&item) dest->linked=true;
+                if (dest!=&item || role==Role::nav || role==Role::landmark || role==Role::page) dest->linked=true;
             }
             if (!r.type.empty() && trim(View(r.type).substr(0,r.type.find(';')))!=mime && role!=Role::script)
                 c.warn("OPF-013","Referenced media type differs from the manifest.",r.pos);
@@ -377,7 +382,7 @@ void Publication::graph(Package& book) {
             if (!target.fragment.empty() && dest->doc && dest->doc->parsed && xml_type(type)) {
                 View frag=target.fragment;
                 bool cfi=frag.starts_with("epubcfi(");
-                bool svg_view=(type==svg && frag.starts_with("svgView(")) || frag.starts_with("xywh=");
+                bool svg_view=(type==svg && frag.starts_with("svgView(")) || frag.starts_with("xywh=") || frag.starts_with("xyn=");
                 if (role==Role::overlay_text && (cfi || (!ncname(frag) && !svg_view))) {
                     c.warn(type==svg ? "MED_018" : "MED_017","Unsupported overlay fragment.",r.pos);
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {

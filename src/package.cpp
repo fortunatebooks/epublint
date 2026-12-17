@@ -54,7 +54,7 @@ struct PackageReader final : Visitor {
             if (uri.empty()) err("OPF-005","A vocabulary URI is required.",pos());
             else if (uri.find(':')==View::npos) err("OPF-006","Use an absolute vocabulary URI.",pos());
             if (uri==ns_dc) err("OPF-007c","Do not bind a prefix to the Dublin Core elements namespace.",pos());
-            prefixes.emplace(key);
+            else if (!uri.empty()) prefixes.emplace(key);
             s.remove_prefix(uri.size());
             while (!s.empty() && space(s[0])) s.remove_prefix(1);
         }
@@ -104,6 +104,10 @@ struct PackageReader final : Visitor {
         } else if (section=="guide" || section=="tours" || section=="collection" || section=="bindings") {
             if (phase<3) syntax("This element must follow the spine.");
             if (section=="tours" && v3) syntax("Tours are not supported in EPUB 3.");
+            if (section=="bindings") {
+                if (v3) warn("RSC-017","The bindings element is deprecated.",pos());
+                else syntax("Bindings require EPUB 3.");
+            }
             if (section=="collection") {
                 auto role=required(a,"role");
                 budget.charge(role.size());

@@ -34,7 +34,7 @@ unsigned number(View s) {
 }
 } // namespace
 
-Target resolve(Context c, Pos where, View base, View raw, bool v3) {
+Target resolve(Context c, Pos where, View base, View raw, bool v3,bool remote_base) {
     Target result;
     auto invalid = [&](const char* code, View reason) {
         c.err(code,std::string(reason)+" "+quote(raw),where);
@@ -50,9 +50,12 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3) {
     if (s.find_first_of("\r\n\t\\")!=View::npos || s.find('\0')!=View::npos)
         return invalid("RSC-020","Invalid URL characters in");
     if (s.find(' ')!=View::npos) c.err("RSC-020","URL spaces must be percent-encoded.",where);
+    if (s.find_first_of("<>\"{}|^`")!=View::npos) return invalid("RSC-020","Unescaped character in URL");
     auto hash=s.find('#');
     if (hash!=View::npos) {
         result.has_hash=true;
+        if (s.find_first_of("[]",hash+1)!=View::npos)
+            return invalid("RSC-020","Percent-encode square brackets in the fragment of");
         if (!decode(s.substr(hash+1),result.fragment,false))
             return invalid("RSC-020","Malformed fragment escape in");
         s=s.substr(0,hash);
@@ -76,6 +79,19 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3) {
         result.path=s;
         return result;
     }
+    if (remote_base) {
+        // No network access. Preserve the external origin so local path and
+        // query restrictions are never applied to a web link.
+        result.scheme=Scheme::remote;
+        auto authority=base.find("//");
+        auto root=authority==View::npos ? View::npos : base.find('/',authority+2);
+        auto end=s.starts_with('/') ? root : base.rfind('/');
+        result.path=base.substr(0,end);
+        if (!s.starts_with('/')) result.path+='/';
+        result.path+=s;
+        return result;
+    }
+    if (s.find_first_of("[]")!=View::npos) return invalid("RSC-020","Percent-encode square brackets in");
     if (auto q=s.find('?');q!=View::npos) {
         if (v3) c.err("RSC-033","Relative publication URLs must not contain a query.",where);
         s=s.substr(0,q);

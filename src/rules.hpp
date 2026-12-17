@@ -12,7 +12,7 @@ enum class Tag : unsigned char {
     Other, Html, Head, Body, Title, Style, Meta, Link, Base, Script, Nav, Ol, Ul, Li, A, Span,
     Img, Picture, Source, Audio, Video, Track, Object, Iframe, Blockquote, P, Br, Table, Tr,
     Cell, Rows, Area, Input, Form, Label, Figure, Caption, Dl, Dt, Dd, Svg, Math, Foreign,
-    Ncx, NavMap, NavPoint, NavLabel, Text, Content, Smil, Par, Seq, Switch, Map, Search
+    Ncx, NavMap, NavPoint, NavLabel, Text, Content, Smil, Par, Seq, Switch, Map, Search, Details, DetailsSummary, Embed, Menu, Div
 };
 struct Rule { View name; Tag tag{}; u32 flags=0; };
 constexpr u32 hash(View s) {
@@ -37,26 +37,28 @@ struct Vocabulary {
         add("html",Html); add("head",Head); add("body",Body); add("title",Title);
         add("style",Style); add("meta",Meta,Empty); add("base",Base,Empty); add("link",Link,Empty);
         add("script",Script); add("nav",Nav,Block|Modern); add("ol",Ol,Block); add("ul",Ul,Block);
-        add("li",Li,Block); add("a",A,Anchor|Interactive); add("span",Span);
+        add("li",Li,Block); add("a",A,Anchor|Interactive); add("span",Span,PhrasingOnly);
         add("img",Img,Empty); add("picture",Picture,Modern); add("source",Source,Empty|Modern);
         add("audio",Audio,Modern); add("video",Video,Modern); add("track",Track,Empty|Modern);
         add("object",Object); add("iframe",Iframe,Modern|Interactive);
         add("blockquote",Blockquote,Block); add("p",P,Block|PhrasingOnly); add("br",Br,Empty);
         add("table",Table,Block); add("tr",Tr); add("td th",Cell); add("thead tfoot tbody",Rows);
-        add("area",Area,Empty); add("input",Input,Empty|Interactive); add("form",Form,Block);
-        add("label",Label,Interactive|PhrasingOnly); add("figure",Figure,Block|Modern);
+        add("area",Area,Empty); add("input",Input,Empty|Interactive|Modern); add("form",Form,Block|Modern);
+        add("label",Label,Interactive|PhrasingOnly|Modern); add("figure",Figure,Block|Modern);
         add("figcaption",Caption,Block|Modern); add("dl",Dl,Block); add("dt",Dt,Block); add("dd",Dd,Block);
-        add("map",Map); add("button",Other,Button|Interactive); add("dfn",Other,Dfn|PhrasingOnly);
+        add("map",Map); add("button",Other,Button|Interactive|Modern); add("dfn",Other,Dfn|PhrasingOnly);
         add("h1 h2 h3 h4 h5 h6",Other,Heading|Block|PhrasingOnly);
-        add("div address fieldset noscript pre",Other,Block);
-        add("article aside details dialog footer header hgroup main menu section search",Other,Block|Modern);
+        add("div",Div,Block); add("address noscript",Other,Block); add("pre",Other,Block|PhrasingOnly);
+        add("article aside dialog fieldset footer header hgroup main section search",Other,Block|Modern);
+        add("menu",Menu,Block|Modern); add("details",Details,Block|Modern); add("summary",DetailsSummary,Modern);
         add("hr",Other,Block|Empty);
         add("abbr b bdo cite code em i kbd q samp small strong sub sup var",Other,PhrasingOnly);
-        add("del ins ruby rt rp u s colgroup caption legend optgroup option select textarea");
+        add("del ins ruby rt rp u s colgroup caption");
+        add("legend optgroup option select textarea",Other,Modern);
         add("col param",Other,Empty);
         add("acronym big rb rbc rtc tt",Other,Legacy);
-        add("bdi canvas data datalist mark meter output progress slot summary template time",Other,Modern);
-        add("embed wbr",Other,Empty|Modern);
+        add("bdi canvas data datalist mark meter output progress slot template time",Other,Modern);
+        add("embed",Embed,Empty|Modern); add("wbr",Other,Empty|Modern);
     }
     constexpr Rule get(View name) const {
         auto i=hash(name)%table.size();

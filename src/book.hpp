@@ -10,7 +10,7 @@ enum Property : u32 {
 enum class Role : unsigned char {
     picture_image, picture_source, video, audio_source, video_source, region,
     link, image, sheet, import, background, font, script, media, source, poster, object,
-    frame, use, nav, landmark, page, overlay_text, overlay_audio, ncx_link, search, other
+    frame, use, nav, landmark, page, overlay_text, overlay_audio, ncx_link, search, metadata, other
 };
 struct Ref {
     std::string url;
@@ -25,6 +25,7 @@ struct Summary : Log {
     std::vector<Ref> refs;
     std::string ncx_uid, base, viewport;
     Pos viewport_pos;
+    size_t base_from=0;
     Set classes;
     u32 features=0, toc=0, page_lists=0, landmarks=0, viewports=0;
     bool page_break=false, dictionary=false, viewbox=false, parsed=true, v3=true;

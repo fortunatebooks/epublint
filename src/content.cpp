@@ -1,5 +1,5 @@
 #include "book.hpp"
-#include "rules.hpp"
+#include "attributes.hpp"
 #include <cmath>
 
 namespace lint {
@@ -59,6 +59,8 @@ struct DocumentReader final : Visitor {
     u32 sequence=0, heads=0, bodies=0, titles=0, maps=0, points=0, styles=0, keys=0;
     bool play_order_seen=false;
     Set landmarks;
+    // These references resolve within a single document and die with the reader.
+    std::vector<std::pair<std::string,Pos>> local_targets;
     Pos style_at;
     std::string style;
 
@@ -106,12 +108,34 @@ struct DocumentReader final : Visitor {
         if (styles) {syntax("Nested style element.");return;}
         styles=u32(depth); style.clear(); style_at=pos();
     }
+    void aria(View key,View value) {
+        if (!rules::aria.contains(key)) {
+            syntax("Unknown ARIA attribute aria-"+std::string(key.substr(0,96))+".");
+        } else if (rules::aria_ids.contains(key)) {
+            if (trim(value).empty()) syntax("An ARIA target ID is required.");
+            words(value,[&](View target){
+                doc.cost.charge(target.size());
+                local_targets.emplace_back(target,pos());
+            });
+        } else if (rules::aria_boolean.contains(key) && !one_of(value,"true","false")) {
+            syntax("Expected true or false for aria-"+std::string(key)+".");
+        } else if (key=="live" && !one_of(value,"off","polite","assertive")) {
+            syntax("Invalid aria-live value.");
+        } else if (key=="level" && (value.empty() || !std::all_of(value.begin(),value.end(),digit) ||
+                                  value.find_first_not_of('0')==View::npos)) syntax("Expected a positive aria-level.");
+    }
     void attributes(Attrs a,Frame& f) {
         View lang,xml_lang;
         for (auto pair=a.data;*pair;pair+=2) {
             QName key(*pair);
             auto k=key.local;
             View v=pair[1];
+            if ((f.flags&rules::Known) && key.uri.empty()) {
+                if (!rules::html_attribute(f.tag,k,v3)) syntax("Unexpected XHTML attribute "+quote(k)+".");
+                else if (v3 && k.starts_with("aria-")) aria(k.substr(5),v);
+                else if (v3 && k=="role" && !rules::roles.contains(v)) syntax("Unknown ARIA role "+quote(v)+".");
+                else if (k=="dir" && !one_of(v,"ltr","rtl") && (!v3 || v!="auto")) syntax("Invalid text direction.");
+            }
             if (k=="id" && (key.uri.empty() || key.uri==ns_xml)) id(v);
             else if (!v3 && key.uri.empty() && one_of(k,"link","vlink","alink","bgcolor","text"))
                 syntax("Obsolete presentational attribute "+quote(k)+".");
@@ -125,7 +149,7 @@ struct DocumentReader final : Visitor {
                 if (has(v,"pagebreak")) doc.page_break=true;
                 if (has(v,"dictionary")) doc.dictionary=true;
                 if (has(v,"index")) doc.index=true;
-                if (has(v,"index-entry-list")) doc.index_entries=true;
+                if (has(v,"index-entry-list") || has(v,"index-entry")) doc.index_entries=true;
                 if (f.tag==Title) syntax("epub:type is not allowed on title.");
                 if (has(v,"region-based") && f.tag!=Nav) err("HTM-052","Region-based navigation requires a nav element.",pos());
             } else if (key.uri.empty() && k=="itemscope") doc.microdata=true;
@@ -134,8 +158,6 @@ struct DocumentReader final : Visitor {
             else if (key.uri.empty() && k.starts_with("data-") &&
                     (k.size()==5 || std::any_of(k.begin(),k.end(),[](char ch){return ch>='A' && ch<='Z';})))
                 err("HTM-061","Invalid custom data attribute.",pos());
-            else if (!v3 && key.uri.empty() && (k=="role" || k.starts_with("aria-") || k.starts_with("data-")))
-                syntax("Attribute "+quote(k)+" is not part of EPUB 2 XHTML.");
             else if (v3 && k=="role" && v=="doc-endnote") warn("RSC-017","The doc-endnote role is deprecated.",pos());
             else if (k=="ph" && key.uri=="http://www.w3.org/2001/10/synthesis" && trim(v).empty())
                 err("HTM-007","Pronunciation must not be empty.",pos());
@@ -166,11 +188,28 @@ struct DocumentReader final : Visitor {
                 !one_of(n.local,"noscript","template")) syntax("Unexpected child of head.");
         } else if (tag==Head || tag==Body || (tag==Html && depth!=1) || tag==Title)
             syntax("Misplaced document structure element.");
+        // Transparent elements such as links inherit a phrasing-only context.
+        if (tag==A && (parent.flags&rules::PhrasingOnly || !v3)) f.flags|=rules::PhrasingOnly;
+        if (tag==Style && p!=Head && p!=Foreign) syntax("Place XHTML style elements in the head.");
+        if (tag==Base && p!=Head) syntax("The base element belongs in the head.");
+        if (p==Title || p==Script || p==Style) syntax("Only text is allowed in this element.");
+        if (tag==DetailsSummary && (p!=Details || parent.children!=1)) syntax("Summary must be the first child of details.");
+        if (p==Details && parent.children==1 && tag!=DetailsSummary) syntax("Expected summary at the start of details.");
+        if (tag==Caption && (p!=Figure || (parent.children>1 && parent.label)))
+            syntax("The figcaption element belongs at the start or end of a figure.");
+        if (p==Figure) {
+            if (parent.list || (tag==Caption && parent.label)) syntax("Misplaced figure caption.");
+            if (tag==Caption) {parent.list=parent.children>1; parent.label=true;}
+        }
+        if (p==Dl && tag!=Dt && tag!=Dd && tag!=Div && tag!=Script && n.local!="template")
+            syntax("Expected terms and descriptions in a definition list.");
+        if ((tag==Dt || tag==Dd) && p!=Dl && !(v3 && p==Div && depth>=2 && frames[depth-2].tag==Dl))
+            syntax("Term or description outside a definition list.");
         if ((parent.flags&rules::Empty) || ((parent.flags&rules::PhrasingOnly) && (f.flags&rules::Block)))
             syntax("Element "+quote(n.local)+" is not allowed inside this parent.");
         if ((p==Ul || p==Ol) && tag!=Li && tag!=Script && n.local!="template")
             syntax("A list must contain list items.");
-        if (tag==Li && p!=Ol && p!=Ul && parent.tag!=Other) syntax("List item outside a list.");
+        if (tag==Li && p!=Ol && p!=Ul && p!=Menu) syntax("List item outside a list.");
         if (p==Tr && tag!=Cell && tag!=Script) syntax("Expected a table cell.");
         if (p==Rows && tag!=Tr && tag!=Script) syntax("Expected a table row.");
         if (tag==Cell && p!=Tr) syntax("Cell outside a table row.");
@@ -211,7 +250,6 @@ struct DocumentReader final : Visitor {
             if (parent.children==1 && (f.tag==Span || f.tag==A)) parent.label=true;
             else if (parent.children==2 && f.tag==Ol) parent.list=true;
             else syntax("Expected a navigation label followed by an optional nested list.");
-            if (f.tag==A && !a.contains("href")) syntax("Missing navigation destination.");
             if (f.tag==Span) parent.fallback=true;
         }
     }
@@ -249,10 +287,18 @@ struct DocumentReader final : Visitor {
             if (has(rel,"alternate") && has(rel,"stylesheet") && a.get("title").empty())
                 err("CSS-015","Give alternate stylesheets a title.",pos());
             auto href=required(a,"href");
-            ref(href,has(rel,"stylesheet") ? Role::sheet : Role::other,a.get("type"));
+            ref(href,has(rel,"stylesheet") ? Role::sheet : Role::metadata,a.get("type"));
             break;
         }
-        case Base: if (a.contains("href")) doc.base=a.get("href");break;
+        case Base:
+            if (a.contains("href")) {
+                if (!doc.base.empty()) syntax("Only one base URL is allowed.");
+                else {
+                    doc.base=a.get("href");
+                    doc.base_from=doc.refs.size();
+                }
+            }
+            break;
         case Meta:
             if (ieq(a.get("name"),"viewport") && !doc.viewports++) {
                 doc.viewport=a.get("content"); doc.viewport_pos=pos();
@@ -415,7 +461,10 @@ struct DocumentReader final : Visitor {
             ref(a.get("href"),Role::link);
         } else if (media==ncx && n.uri==ns_ncx) ncx_element(n.local,a,parent,f);
         else if (media==smil && n.uri==ns_smil) overlay(n.local,a,parent,f);
-        else if (n.is(ns_epub,"switch")) {
+        else if (n.is(ns_epub,"trigger") && v3) {
+            warn("RSC-017","The epub:trigger element is deprecated.",pos());
+            f.tag=Foreign;
+        } else if (n.is(ns_epub,"switch")) {
             f.tag=Switch; doc.features|=Property::Switch;
             if (v3) warn("RSC-017","The epub:switch construct is deprecated.",pos());
         } else if (media=="application/vnd.epub.search-key-map+xml") {
@@ -455,7 +504,9 @@ struct DocumentReader final : Visitor {
             if ((((f.tag==A || f.tag==Span) && parent.tag==Li) || (f.flags&rules::Heading)) && !f.text)
                 syntax("Empty navigation label.");
         }
-        if (!v3 && (f.tag==Blockquote || f.tag==Body) && !f.children)
+        if (f.tag==Details && !f.children) syntax("Missing details summary.");
+        if (!v3 && (f.tag==Blockquote || f.tag==Body || f.tag==Dl || f.tag==Table ||
+                    f.tag==Ol || f.tag==Ul) && !f.children)
             syntax("Expected block content.");
         if (f.tag==NavPoint && (!f.label || !f.list)) syntax("An NCX point needs a label and destination.");
         if (f.tag==Title && v3 && !f.text) syntax("An XHTML title cannot be empty.");
@@ -465,6 +516,8 @@ struct DocumentReader final : Visitor {
         if (f.text && navigation) parent.text=true;
     }
     void finish() override {
+        for (const auto& [target,where]:local_targets)
+            if (!doc.ids.contains(target)) err("RSC-005","No local ID "+quote(target)+" for this ARIA attribute.",where);
         if (media==xhtml) {
             if (!heads || !bodies) syntax("XHTML requires head and body.");
             if (!titles) {

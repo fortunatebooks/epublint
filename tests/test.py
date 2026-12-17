@@ -168,6 +168,47 @@ class CliTest(unittest.TestCase):
         self.assertTrue(out["checker"]["messagesTruncated"])
         self.assertEqual(out["checker"]["nError"], 1099)
 
+    def test_navigation_and_url_context(self):
+        base = changed(book(), CHAPTER, "</head>", '<base href="https://example.org/docs/"/></head>')
+        self.check(changed(base, CHAPTER, "</p>", '<a href="/pages?a=b">web</a></p>'))
+        self.check(changed(book(), CHAPTER, "</head>", '<link rel="license" href="https://example.org"/></head>'))
+        self.check(changed(book(), CHAPTER, "../style.css", "https://example.org/main.css"), "RSC-006")
+        self.check(changed(book(), NAV, "text/chapter.xhtml#start", "book.opf#epubcfi(/6/2[id]!)"), "RSC-020")
+        self.check(changed(book(), NAV, "text/chapter.xhtml#start", "book.opf#epubcfi(/6/2%5Bid%5D!)"))
+        self.check(changed(book(), CHAPTER, "</p>", '<a href="#xyn=percent:2,3">area</a></p>'))
+        self.check(changed(book(), NAV, '<a href="text/chapter.xhtml#start">', '<a>'))
+        d = changed(book(), OPF, "</spine>", '<itemref idref="nav" linear="no"/></spine>')
+        self.check(d, "OPF-096")
+        self.check(changed(d, NAV, "</ol>", '<li><a href="nav.xhtml">Contents</a></li></ol>'))
+
+    def test_attributes_and_accessibility(self):
+        for v3 in (False, True):
+            for problem in ('foo="z"', 'href="foo"', 'name="test"', 'dir="down"'):
+                self.check(changed(book(v3), CHAPTER, '<p ', '<p ' + problem + ' '), "RSC-005")
+        for problem in ('role="unknown-role"', 'aria-unrecognized="label"', 'aria-hidden="maybe"',
+                        'aria-level="0"', 'aria-labelledby="missing"', 'aria-describedby="start missing"'):
+            self.check(changed(book(), CHAPTER, '<p ', '<p ' + problem + ' '), "RSC-005")
+        self.check({**book(), CHAPTER: page('<p id="start" aria-describedby="b c">A</p>'
+                                            '<p id="b">B</p><p id="c">C</p>')})
+        self.check(changed(book(), CHAPTER, '<p ', '<p data-meaning="text" dir="auto" role="paragraph" '))
+        for invalid in ('<p><a href="#start"><div/></a></p>', '<p><span><div/></span></p>',
+                        '<details/>', '<details><p/><summary/></details>', '<li/>', '<dt/>',
+                        '<figure><p/><figcaption/><p/></figure>', '<style>p{color:red}</style>'):
+            self.check(changed(book(), CHAPTER, '</body>', invalid + '</body>'), "RSC-005")
+        for valid in ('<details><summary>More</summary><p/></details>',
+                      '<a href="#start"><div/></a>', '<figure><p/><figcaption>Fig</figcaption></figure>'):
+            self.check(changed(book(), CHAPTER, '</body>', valid + '</body>'))
+
+    def test_error_samples_over_multiple_documents(self):
+        d = book()
+        d[CHAPTER] = page('<p id="start"/>' * 1005)
+        d[NAV] = d[NAV].replace("</body>", '<p id="dup"/>' * 1020 + "</body>")
+        self.path.write_bytes(pack(d))
+        result = json.loads(self.run_cli("--json", "-", self.path, status=1).stdout)
+        self.assertEqual(result["checker"]["nError"], 1004 + 1019)
+        self.assertEqual(len(result["messages"]), 1000)
+        self.assertTrue(result["checker"]["messagesTruncated"])
+
     def test_reports_and_modes(self):
         valid, invalid = self.path, self.folder / "bad.epub"
         valid.write_bytes(pack(book()))
