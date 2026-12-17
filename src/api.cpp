@@ -15,7 +15,7 @@ epublint_report* run(epublint_session* session,F make_input) noexcept {
             lint::validate(source,*result,session ? &session->cache : nullptr);
         } catch (const lint::Stop& e) {
             result->failure=lint::View(e.code)=="LINT-002";
-            result->add(lint::Severity::fatal,e.code,e.path,{},e.reason);
+            result->add(e.severity,e.code,e.path,{},e.reason);
             if (session) session->cache={};
         }
         return result.release();

@@ -45,7 +45,10 @@ class CliTest(unittest.TestCase):
     def test_container(self):
         d = book()
         self.check(b"bad", "PKG-003")
-        self.check(pack(d)[:-10], "PKG-004")
+        self.check(pack(d)[:-10], "PKG-008")
+        self.check(b"unsupported file" * 3, "PKG-004")
+        self.check({**d, "empty/": b""}, "PKG-014", warning=True)
+        self.check({**d, "EPUB/": b"", "EPUB/text/": b""})
         self.check(pack(d, compress_mime=True), "PKG-007")
         self.check({**d, "mimetype": b"application/epub+zip\n"}, "PKG-007")
         self.check({**d, "../x": "x"}, "PKG-009")

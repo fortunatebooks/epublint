@@ -117,7 +117,7 @@ struct Publication {
             auto it=previous->resources.find(item.path);
             if (it!=previous->resources.end()) {
                 auto& old=it->second;
-                if (old.v3==v3 && old.nav==nav && old.type==item.type && old.method==e.method &&
+                if (old.summary && old.v3==v3 && old.nav==nav && old.type==item.type && old.method==e.method &&
                     old.size==e.size && old.crc==e.crc && old.packed==*packed) {
                     auto result=old.summary;
                     ++report.cache_hits;
@@ -129,8 +129,8 @@ struct Publication {
         auto doc=std::make_shared<Summary>();
         doc->v3=v3;
         analyze(item,v3,*doc,packed);
-        if (eligible && doc->issues.empty())
-            retain(item,{std::string(*packed),item.type,e.size,e.crc,e.method,v3,nav,doc});
+        if (!doc->issues.empty()) report.take_issues(*doc);
+        else if (eligible) retain(item,{std::string(*packed),item.type,e.size,e.crc,e.method,v3,nav,doc});
         return doc;
     }
     void retain(const Item& item,Cached&& resource) {
@@ -170,7 +170,6 @@ struct Publication {
             item.doc=summary(item,book.v3);
             auto cost=item.doc->cost;
             budget.charge(cost.bytes,cost.records);
-            report.append(*item.doc);
         }
         for (const auto& link:book.links) {
             auto target=book.find(link.path);

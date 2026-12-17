@@ -48,28 +48,30 @@ const char* name(Severity s) {
     return "ERROR";
 }
 
-void Log::add(Severity s, const char* code, View path, Pos pos, View message) {
+Issue* Log::sample(Severity s) {
     ++totals[size_t(s)];
-    if (issues.size()<max_issues) {
-        issues.push_back({s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos});
-        return;
-    }
+    if (issues.size()<max_issues) return &issues.emplace_back();
     // The detail cap must not short-circuit later validation or hide the first
     // example of a more severe finding. Counts include every observation.
     truncated=true;
-    if (s==Severity::warning || totals[size_t(s)]>1) return;
-    auto sample=std::find_if(issues.rbegin(),issues.rend(),[&](const Issue& i){return i.severity>s;});
-    if (sample!=issues.rend()) *sample={s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos};
+    if (s==Severity::warning || totals[size_t(s)]>1) return nullptr;
+    auto slot=std::find_if(issues.rbegin(),issues.rend(),[&](const Issue& i){return i.severity>s;});
+    return slot!=issues.rend() ? &*slot : nullptr;
 }
-void Log::append(const Log& other) {
-    if (other.issues.empty()) return;
-    auto remaining=other.totals;
-    for (const auto& i:other.issues) {
-        add(i.severity,i.code,i.path,i.pos,i.text);
-        --remaining[size_t(i.severity)];
+void Log::add(Severity s, const char* code, View path, Pos pos, View message) {
+    if (auto slot=sample(s))
+        *slot={s,code,clean_utf8(path.substr(0,1024)),clean_utf8(message.substr(0,2048)),pos};
+}
+void Log::take_issues(Log& other) {
+    // Only the report owns details after local validation. Retaining a sample
+    // per chapter would defeat the book-wide limit on heavily malformed input.
+    for (auto& i:other.issues) {
+        --other.totals[size_t(i.severity)];
+        if (auto slot=sample(i.severity)) *slot=std::move(i);
     }
-    for (size_t i=0;i<totals.size();++i) totals[i]+=remaining[i];
+    for (size_t i=0;i<totals.size();++i) totals[i]+=other.totals[i];
     truncated|=other.truncated;
+    other=Log{};
 }
 int Report::status() const {
     if (failure) return 2;

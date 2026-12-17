@@ -126,17 +126,26 @@ Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
     directory();
     locals();
 }
-Archive::~Archive() { if (decoder_) libdeflate_free_decompressor(decoder_); }
+void Archive::ReleaseDecoder::operator()(libdeflate_decompressor* p) const noexcept {
+    libdeflate_free_decompressor(p);
+}
 
 void Archive::directory() {
-    if (file_.size() < 22) throw Stop{"PKG-003","File is too short to contain a ZIP directory."};
+    if (file_.size() < 22) {
+        Context{log_,{}}.err("PKG-003","File is too short to contain a ZIP directory.");
+        throw Stop{"PKG-008","Unable to read the ZIP directory."};
+    }
     if (file_.size() > 4ULL*1024*MiB) limit("Container exceeds 4 GiB.");
     size_t n = size_t(std::min<u64>(65535+22,file_.size()));
     View tail = file_.read(file_.size()-n,n,header_);
     size_t p = n-22;
     for (;;) {
         if (le32(tail,p)==0x06054b50 && u16(tail,p+20)==n-p-22) break;
-        if (!p--) bad("Missing end of ZIP directory.");
+        if (!p--) {
+            if (file_.read(0,4,header_)!="PK\x03\x04"sv)
+                Context{log_,{}}.fatal("PKG-004","Missing local ZIP header.");
+            throw Stop{"PKG-008","Missing end of ZIP directory."};
+        }
     }
     u64 end = file_.size()-n+p;
     if (u16(tail,p+4) || u16(tail,p+6) || u16(tail,p+8)!=u16(tail,p+10))
@@ -173,7 +182,7 @@ void Archive::directory() {
         auto normalized=std::string(path);
         normalize_path(normalized);
         if (!index_.emplace(std::move(normalized),i).second)
-            throw Stop{"OPF-060","Duplicate archive entry.",std::string(path)};
+            throw Stop{"OPF-060","Duplicate archive entry. Resource selection is ambiguous.",std::string(path),Severity::error};
         if (!paths.insert(folded(path)).second)
             Context{log_,path}.err("OPF-060","File names collide after normalization and case folding.");
         u64 size=le32(dir,24), compressed=le32(dir,20), at=le32(dir,42);
@@ -193,6 +202,19 @@ void Archive::directory() {
         dir.remove_prefix(46+names+extras+comments);
     }
     if (!dir.empty()) bad("Trailing data in ZIP directory.");
+    // Only collect the sorted views when the archive explicitly lists directories.
+    // One prefix search per directory keeps a directory-heavy ZIP subquadratic.
+    if (std::any_of(entries_.begin(),entries_.end(),[](const Entry& e){return e.directory();})) {
+        std::vector<View> files;
+        files.reserve(entries_.size());
+        for (const auto& e : entries_) if (!e.directory()) files.push_back(e.path);
+        std::sort(files.begin(),files.end());
+        for (const auto& e : entries_) if (e.directory()) {
+            auto it=std::lower_bound(files.begin(),files.end(),View(e.path));
+            if (it==files.end() || !it->starts_with(e.path))
+                Context{log_,e.path}.warn("PKG-014","The ZIP contains an empty directory.");
+        }
+    }
 }
 void Archive::locals() {
     std::vector<u32> order(entries_.size());
@@ -234,8 +256,9 @@ void Archive::locals() {
         if (&e==mime) {
             Context context{log_,e.path};
             if (extra) context.err("PKG-005","mimetype must have no extra field in its local header.");
-            if (e.method || e.size!=mimetype.size() || read_text(e,64)!=mimetype)
-                context.err("PKG-007","Store exactly application/epub+zip without compression or whitespace.");
+            bool correct=!e.method && e.size==mimetype.size();
+            consume(e,[&](View bytes){correct=correct && bytes==mimetype;});
+            if (!correct) context.err("PKG-007","Store exactly application/epub+zip without compression or whitespace.");
         }
     }
 }
@@ -258,11 +281,11 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         auto bytes = loaded ? *loaded : packed(e);
         if (!e.method) send(bytes);
         else {
-            if (!decoder_) decoder_ = libdeflate_alloc_decompressor();
+            if (!decoder_) decoder_.reset(libdeflate_alloc_decompressor());
             if (!decoder_) throw std::bad_alloc();
             plain_.resize(e.size);
             size_t used=0, out=0;
-            if (libdeflate_deflate_decompress_ex(decoder_,bytes.data(),bytes.size(),plain_.data(),
+            if (libdeflate_deflate_decompress_ex(decoder_.get(),bytes.data(),bytes.size(),plain_.data(),
                 e.size,&used,&out)!=LIBDEFLATE_SUCCESS || used!=bytes.size() || out!=e.size)
                 bad("Damaged Deflate stream.",e.path);
             send(plain_);
@@ -296,12 +319,5 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         if (z.total_in!=e.packed) bad("Trailing bytes after Deflate stream.",e.path);
     }
     if (produced!=e.size || crc!=e.crc) bad("ZIP size or CRC check failed.",e.path);
-}
-std::string Archive::read_text(const Entry& e, size_t bound) {
-    if (e.size>bound) limit("Control document exceeds the validation budget.");
-    std::string result;
-    result.reserve(e.size);
-    consume(e,[&](View part){result.append(part);});
-    return result;
 }
 } // namespace lint

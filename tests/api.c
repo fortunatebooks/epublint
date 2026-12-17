@@ -13,9 +13,9 @@ int main(void) {
     epublint_session_reset(session);
     epublint_session_free(session);
     CHECK(r && epublint_status(r) == EPUBLINT_INVALID);
-    CHECK(epublint_count(r) == 1 && epublint_get(r, 0, &finding));
+    CHECK(epublint_count(r) == 2 && epublint_get(r, 1, &finding));
     CHECK(strcmp(finding.severity, "FATAL") == 0);
-    CHECK(!epublint_get(r, 1, &finding));
+    CHECK(!epublint_get(r, 2, &finding));
     CHECK(strstr(epublint_json(r), "\"nFatal\":1"));
     epublint_report_free(r);
     r = epublint_validate_bytes(NULL, NULL, 1);

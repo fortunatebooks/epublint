@@ -102,6 +102,7 @@ struct Stop {
     const char* code;
     const char* reason;
     std::string path{};
+    Severity severity=Severity::fatal;
 };
 [[noreturn]] inline void limit(const char* what) { throw Stop{"LINT-001",what}; }
 
@@ -110,7 +111,9 @@ struct Log {
     std::array<u64,3> totals{};
     bool truncated=false;
     void add(Severity s, const char* code, View path, Pos pos, View message);
-    void append(const Log& other);
+    void take_issues(Log& other);
+private:
+    Issue* sample(Severity severity);
 };
 struct Context {
     Log& log;

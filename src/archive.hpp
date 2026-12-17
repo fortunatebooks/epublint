@@ -29,12 +29,14 @@ class Archive {
     Map<u32> index_;
     std::vector<Entry> entries_;
     std::string compressed_, plain_, header_;
-    libdeflate_decompressor* decoder_ = nullptr;
+    struct ReleaseDecoder {
+        void operator()(libdeflate_decompressor* p) const noexcept;
+    };
+    std::unique_ptr<libdeflate_decompressor,ReleaseDecoder> decoder_;
     void directory();
     void locals();
 public:
     Archive(Input& file, Log& log);
-    ~Archive();
     Archive(const Archive&) = delete;
     Archive& operator=(const Archive&) = delete;
     const std::vector<Entry>& entries() const { return entries_; }
@@ -43,6 +45,5 @@ public:
     using Consumer = std::function<void(View)>;
     View packed(const Entry& e);
     void consume(const Entry& e, const Consumer& sink, std::optional<View> loaded = {});
-    std::string read_text(const Entry& e, size_t bound);
 };
 } // namespace lint
