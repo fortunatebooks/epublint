@@ -319,6 +319,21 @@ struct DocumentReader final : Visitor {
             srcset(a.get("srcset"),parent.tag==Picture ? Role::picture_image : Role::image);
             f.text=!a.get("alt").empty();
             break;
+        case Cell:
+            for (View key:{"colspan"sv,"rowspan"sv}) {
+                auto value=a.get(key);
+                if (!value.data()) continue;
+                unsigned span=0;
+                auto [end,ec]=std::from_chars(value.data(),value.data()+value.size(),span);
+                bool outside=v3 && (key=="colspan" ? span==0 || span>1000 : span>65534);
+                if (ec!=std::errc{} || end!=value.data()+value.size() || outside)
+                    syntax("Invalid table cell "+quote(key)+".");
+            }
+            if (v3 && n.local=="td" && (a.contains("scope") || a.contains("abbr")))
+                syntax("In EPUB 3, scope and abbr belong on a table header cell.");
+            if (a.contains("scope") && !one_of(a.get("scope"),"row","col","rowgroup","colgroup"))
+                syntax("Invalid table header scope.");
+            break;
         case Picture: break;
         case Link: {
             auto rel=a.get("rel");

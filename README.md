@@ -14,6 +14,21 @@ covers those rules only. Keep
 final publication conformance. The two tools can disagree on both findings
 and severity.
 
+## Measured results
+
+EPUBLint agreed with EPUBCheck 5.4.0 on **687 of 687** whole-publication
+verdicts from the EPUBCheck and W3C test repositories and **44 of 45** IDPF
+samples. Across all 732 inputs, both tools reported the same diagnostic
+IDs and severities on 711 inputs and the same counts on 698.
+
+On the 687 EPUBCheck and W3C inputs, median time for a fresh CLI process
+was **2.27 ms** for EPUBLint and **6.32 ms** for epubveri 0.58.0. Median
+peak memory was **1.91 MiB** and **6.66 MiB** respectively. EPUBLint was
+faster on 666 inputs and used less memory on all 687 on the test Mac.
+
+See [results and reproduction instructions](docs/results.md) for the
+source snapshots, methodology, exceptions and single-chapter edit timings.
+
 ## Build from source
 
 Use CMake 3.24+, a toolchain with C++23 support, and Python 3.9+ for the tests.
@@ -133,8 +148,10 @@ illustrated book does not have to be resident at once.
 
 **Keep small resources fast and large resources bounded.** Stored entries
 can pass straight to a consumer. For common Deflate members up to 2 MiB the
-engine uses libdeflate and reuses its output buffer. Larger entries go through
-zlib in 64 KiB blocks. Only the first bytes are needed for binary signature
+engine uses libdeflate and reuses its output buffer. It can extend that path
+to compressible members up to 6 MiB when packed and unpacked data fit within
+9 MiB together. Other Deflate streams go through zlib in 64 KiB blocks.
+Only the first bytes are needed for binary signature
 checks, but the stream is still consumed to check its size and CRC. This
 costs time on some image- and font-heavy books.
 

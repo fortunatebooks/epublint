@@ -64,14 +64,14 @@ inline constexpr Keywords<128> global3(
 inline constexpr Keywords<256> specific(
     "abbr accept accept-charset action align allow allowfullscreen alt archive as async autocomplete autoplay "
     "axis background bgcolor border blocking capture cellpadding cellspacing challenge char charoff charset "
-    "checked cite classid clear closedby codebase codetype cols colspan command commandfor content "
+    "checked cite classid clear closedby codebase codetype cols command commandfor content "
     "controls controlslist coords crossorigin csp data datetime decoding declare default defer dirname "
     "disabled disablepictureinpicture disableremoteplayback download enctype face fetchpriority for form "
     "formaction formenctype formmethod formnovalidate formtarget frame headers height high hreflang hspace "
     "http-equiv imagesizes imagesrcset integrity ismap kind label list loading longdesc loop low manifest "
     "max maxlength media method min minlength multiple muted name nomodule novalidate open optimum pattern "
     "ping placeholder playsinline popovertarget popovertargetaction poster preload profile prompt readonly "
-    "referrerpolicy required reversed rows rowspan rules sandbox scheme scope selected shadowrootmode "
+    "referrerpolicy required reversed rows rules sandbox scheme scope selected shadowrootmode "
     "shadowrootdelegatesfocus shape size sizes span srcdoc srclang srcset standby start step summary "
     "target type usemap valign value valuetype version vspace width wrap");
 
@@ -79,6 +79,7 @@ constexpr bool html_attribute(Tag t,View k,bool v3) {
     using enum Tag;
     // Keep the most common attributes off the longer lookup paths.
     if (k=="id" || k=="class" || k=="style" || k=="title" || k=="lang" || k=="dir") return true;
+    if (k=="colspan" || k=="rowspan" || k=="headers" || k=="scope" || k=="abbr") return t==Cell;
     if (k=="href") return t==A || t==Area || t==Link || t==Base;
     if (k=="src") return t==Img || t==Audio || t==Video || t==Source || t==Script || t==Iframe ||
                          t==Track || t==Input || t==Embed;
@@ -95,6 +96,8 @@ constexpr bool html_attribute(Tag t,View k,bool v3) {
                global3.contains(k))) return true;
     return specific.contains(k);
 }
+static_assert(!html_attribute(Tag::P,"colspan",true));
+static_assert(html_attribute(Tag::Cell,"colspan",true));
 static_assert(roles.contains("doc-noteref") && !roles.contains("unknown"));
 static_assert(aria_ids.contains("labelledby") && !aria_ids.contains("label"));
 } // namespace lint::rules

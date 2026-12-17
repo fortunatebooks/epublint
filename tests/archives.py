@@ -99,7 +99,7 @@ class ArchiveTest(unittest.TestCase):
 
     def test_streaming_crc(self):
         # Use both stored and deflated data larger than the direct decode threshold.
-        bulk = b"a" * (3 * 1024 * 1024)
+        bulk = random.Random(2026).randbytes(3 * 1024 * 1024)
         for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             stream = io.BytesIO(pack(book()))
             with zipfile.ZipFile(stream, "a", compression) as z:

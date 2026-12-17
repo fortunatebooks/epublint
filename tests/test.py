@@ -237,6 +237,21 @@ class CliTest(unittest.TestCase):
         self.check(d, "OPF-096")
         self.check(changed(d, NAV, "</ol>", '<li><a href="nav.xhtml">Contents</a></li></ol>'))
 
+    def test_table_cell_attributes(self):
+        for v3 in (False, True):
+            d = book(v3)
+            for attr in ('colspan="3"', 'rowspan="2"', 'headers="h"', 'scope="col"', 'abbr="A"'):
+                with self.subTest(epub3=v3, attr=attr):
+                    issue = self.check(changed(d, CHAPTER, '<p ', f'<p {attr} '), "RSC-005")
+                    self.assertEqual(issue["locations"][0]["path"], CHAPTER)
+            cells = ('<table><tr><th id="h" scope="colgroup" colspan="3">Header</th></tr>'
+                     '<tr><td colspan="3" headers="h">Value</td></tr></table>')
+            self.check(changed(d, CHAPTER, '</body>', cells + '</body>'))
+        for bad in ('colspan="0"', 'colspan="1001"', 'colspan="-2"', 'rowspan="65535"', 'rowspan="two"'):
+            table = f'<table><tr><td {bad}>Text</td></tr></table>'
+            self.check(changed(book(), CHAPTER, '</body>', table + '</body>'), "RSC-005")
+        self.check(changed(book(), CHAPTER, '</body>', '<table><tr><td rowspan="0">All</td></tr></table></body>'))
+
     def test_attributes_and_accessibility(self):
         for v3 in (False, True):
             for problem in ('foo="z"', 'href="foo"', 'name="test"', 'dir="down"'):

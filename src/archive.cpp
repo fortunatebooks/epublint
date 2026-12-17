@@ -81,6 +81,17 @@ void check_path(Context c) {
 constexpr size_t slab = 64 * KiB;
 // A larger contiguous decode still fits the working set of most editing workloads.
 constexpr size_t direct = 2 * MiB;
+bool contiguous(const Entry& e) {
+    if (!e.method) return e.size<=slab;
+    return (e.size<=direct && e.packed<=direct+KiB) ||
+           (e.size<=6*MiB && e.size+e.packed<=9*MiB && e.packed*5ULL<=e.size*3ULL);
+}
+// Both callers fill the entire requested length. Keep the previous high water
+// mark to avoid reinitializing memory on every small/large chapter transition.
+void ensure(std::string& buffer,size_t length) {
+    if (buffer.size()>=length) return;
+    buffer.resize(length);
+}
 } // namespace
 
 void normalize_path(std::string& s) {
@@ -117,10 +128,10 @@ View Input::read(u64 offset, size_t length, std::string& scratch) {
     if (fseeko(file_.get(),static_cast<off_t>(offset),SEEK_SET))
 #endif
         throw Stop{"LINT-002","Cannot seek in the input file."};
-    scratch.resize(length);
+    ensure(scratch,length);
     if (std::fread(scratch.data(),1,length,file_.get()) != length)
         throw Stop{"LINT-002","Short read. The input may have changed during validation."};
-    return scratch;
+    return View(scratch.data(),length);
 }
 
 Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
@@ -285,18 +296,18 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         crc = libdeflate_crc32(crc,part.data(),part.size());
         sink(part);
     };
-    if (e.size<=direct && e.packed<=direct+KiB) {
+    if (contiguous(e)) {
         auto bytes = loaded ? *loaded : packed(e);
         if (!e.method) send(bytes);
         else {
             if (!decoder_) decoder_.reset(libdeflate_alloc_decompressor());
             if (!decoder_) throw std::bad_alloc();
-            plain_.resize(e.size);
+            ensure(plain_,e.size);
             size_t used=0, out=0;
             if (libdeflate_deflate_decompress_ex(decoder_.get(),bytes.data(),bytes.size(),plain_.data(),
                 e.size,&used,&out)!=LIBDEFLATE_SUCCESS || used!=bytes.size() || out!=e.size)
                 bad("Damaged Deflate stream.",e.path);
-            send(plain_);
+            send(View(plain_.data(),e.size));
         }
     } else if (!e.method) {
         for (size_t i=0;i<e.size;i+=slab) {
@@ -307,7 +318,7 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         z_stream z{};
         if (inflateInit2(&z,-MAX_WBITS)!=Z_OK) throw std::bad_alloc();
         struct End { z_stream* z; ~End(){ inflateEnd(z); } } end{&z};
-        plain_.resize(slab);
+        ensure(plain_,slab);
         size_t read = 0;
         for (;;) {
             if (z.avail_in==0 && read<e.packed) {
