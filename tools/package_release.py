@@ -16,6 +16,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
+from native_packages import deb, test_wheel, wheel
 from books import book, pack
 
 
@@ -59,7 +60,8 @@ def assemble(stage, dest, platform):
     for name in ("include/epublint/epublint.h", "include/epublint/epublint.hpp"):
         copy(stage / name, sdk / name)
     for name in ("examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
-                 "bindings/rust/epublint.rs", "docs/embedding.md"):
+                 "bindings/rust/epublint.rs", "bindings/python/epublint/__init__.py",
+                 "bindings/python/README.md", "docs/embedding.md"):
         copy(ROOT / name, sdk / name)
     if windows:
         library = sdk / "bin/epublint.dll"
@@ -100,13 +102,14 @@ not finish. This early release checks a subset of EPUB rules. Use
 EPUBCheck for final conformance checks.
 
 The executable works by itself. The sdk folder is for developers who
-want the native library, C and C++ headers, Rust binding and examples.
+want the native library, C and C++ headers, Rust and Python bindings and examples.
 
 https://github.com/fortunatebooks/epublint
 """
     (dest / "START HERE.txt").write_text(guide, encoding="utf-8")
     check(dest / cli, library, sample, version)
     print(f"Verified {version_line} for {platform}")
+    return library, version
 
 
 def main():
@@ -120,7 +123,10 @@ def main():
     base = args.output / ("epublint-" + args.platform)
     with tempfile.TemporaryDirectory() as work:
         dest = Path(work) / "epublint"
-        assemble(args.stage.resolve(), dest, args.platform)
+        library, version = assemble(args.stage.resolve(), dest, args.platform)
+        test_wheel(wheel(args.output, library, args.platform, version))
+        if args.platform.startswith("linux"):
+            deb(args.output, dest, args.platform, version)
         if args.platform.startswith("windows"):
             with zipfile.ZipFile(str(base) + ".zip", "w", zipfile.ZIP_DEFLATED) as z:
                 for path in sorted(dest.rglob("*")):

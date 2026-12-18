@@ -119,6 +119,7 @@ if(EPUBLINT_BUILD_TESTS)
     add_test(NAME archives COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/archives.py $<TARGET_FILE:epublint_cli>)
   endif()
   if(EPUBLINT_BUILD_SHARED)
+    add_test(NAME python_binding COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/python_binding.py $<TARGET_FILE:epublint_shared>)
     add_test(NAME session COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py $<TARGET_FILE:epublint_shared>)
     if(EPUBLINT_BUILD_CLI)
       add_test(NAME editor COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor.py
