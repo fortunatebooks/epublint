@@ -99,3 +99,13 @@ To run the schema checks from a source checkout, use a Python environment with [
 python3 -m pip install 'jsonschema>=4.18,<5'
 python3 tests/report.py build/epublint --require-schema
 ```
+
+For a larger check, put one path per line in a UTF-8 file. The [corpus
+test](../tools/check_reports.py) checks the schema, exit codes, message
+counts, coverage and dependency indexes for all eight combinations of
+excerpts, accessibility and dependency reporting. It only prints totals
+on success or an input number and a reason on failure.
+
+```sh
+python3 tools/check_reports.py --epublint build/epublint --paths books.txt --all-options
+```

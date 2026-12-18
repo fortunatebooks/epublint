@@ -139,9 +139,11 @@ source text in CLI JSON, so leave it off when preparing a report to share.
 
 Exit status **0** allows warnings, **1** indicates validation errors or a
 fatal finding, and **2** means the tool could not complete the operation.
-Treat a fatal finding as an incomplete check. `--json -` reserves standard
-output for UTF-8 JSON. The [report contract](docs/embedding.md) describes
-the fields, the sample limit and error handling.
+For an automated pass, also require `validation.complete` in the JSON.
+An encrypted chapter, for example, can leave a check incomplete with only
+a warning. Use `--json -` to reserve standard output for UTF-8 JSON.
+The [report guide](docs/report.md) and [JSON schema](schema/report-v1.schema.json)
+cover the fields, check groups, sample limit and compatibility rules.
 
 ### Check accessibility during editing
 
@@ -329,6 +331,10 @@ reports are never required to build the project.
   child process on Linux or macOS.
 * [Mode comparison](tools/check_modes.py) checks complete CLI reports against
   stateless and incremental library calls on the same inputs.
+* [Report tests](tools/check_reports.py) verify the schema and check totals,
+  coverage and dependencies across all eight input options.
+* [Runtime upgrade tests](tools/check_abi.py) build C, C++ and Rust clients
+  with an older SDK and rerun them against a newer shared library.
 * [Editor benchmark](tools/session_benchmark.py) alternates revisions of a
   synthetic 100-chapter book and checks the cached report against a fresh one.
 * [Batch benchmark](tools/batch_benchmark.py) measures native calls alongside

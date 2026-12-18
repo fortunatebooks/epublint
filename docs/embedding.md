@@ -56,38 +56,22 @@ For repeated edits, associate results with a revision and discard stale ones.
 
 | Status | Meaning | What the host should do |
 | --- | --- | --- |
-| 0 | No errors or fatal findings | Present any warnings. |
+| 0 | No errors or fatal findings | Check coverage and present any warnings. |
 | 1 | An error or fatal finding | Present the report, including limits that prevented completion. |
 | 2 | Invocation, I/O or internal failure | Report a failed check. Do not present the book as valid. |
 
-A batch returns the highest status. Each line of `--json -` is one complete
-report in input order. `--stats` uses standard error. Reports have the following
-shape, with illustrative message text and positions.
+A batch returns the highest status. Each line of `--json -` is one report
+in input order. `--stats` uses standard error. Read `validation.status` and
+`validation.complete` for each book. Only show a pass when the status is
+zero and the check finished. A warning can mean the validator couldn't
+read part of a book. The [report guide](report.md) includes an example,
+the individual check states and the [JSON schema](../schema/report-v1.schema.json).
 
-```json
-{
-  "checker": {
-    "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.5.0",
-    "nFatal": 0,
-    "nError": 1,
-    "nWarning": 0
-  },
-  "messages": [{
-    "ID": "RSC-012",
-    "severity": "ERROR",
-    "message": "No ID \"start\" in \"text.xhtml\".",
-    "locations": [{"path": "nav.xhtml", "line": 5, "column": 9}]
-  }]
-}
-```
-
-Use the three integer totals for counts. `checker.messagesTruncated` is true
-when details hit the sample limit. A location can have just a path, and
-`locations` can be empty. Display paths and messages as plain text. They may
-contain untrusted book text. Compare IDs and severities, since English messages
-can change. In default mode, consumers of this subset of EPUBCheck JSON can keep
-their parser. Label the checker using `checkerVersion`.
+Use the integer totals in `checker` for counts. `checker.messagesTruncated`
+is true when details hit the sample limit. A location can have just a path,
+and `locations` can be empty. Display paths and messages as plain text.
+They may contain untrusted book text. Compare IDs and severities, since
+English messages can change. Label the checker using `checkerVersion`.
 
 ### Optional accessibility checks
 
@@ -314,6 +298,47 @@ The [C header](../include/epublint/epublint.h) defines ABI version 1. Check
   call joins its helpers before returning. Use `-DEPUBLINT_WINDOWED_INFLATE=OFF`
   to keep each library validation on the calling thread. This also selects
   zlib for [large compressed XML documents](validation.md#large-xml-documents).
+
+### Upgrading a library
+
+An existing ABI 1 client can load a newer ABI 1 library for the same
+platform without recompilation. Keep using its original headers or binding.
+An application that starts calling a new function needs a library that
+exports it. An ABI number alone won't tell you which additions are present.
+Ship a matched runtime with your application or resolve optional symbols
+when loading the library. Don't mix different versions of the header-only
+C++ wrapper in a single build.
+
+Since 0.9, a host can display coverage and counts without generating JSON.
+
+```c
+epublint_totals n;
+if (epublint_get_totals(report, &n, sizeof n)) {
+    int passed = epublint_status(report) == 0 && epublint_complete(report);
+    const char *content = epublint_check_state(report, "documents");
+    /* Use n.errors + n.fatal and n.warnings, even with a sample. */
+}
+```
+
+`epublint_check_state` returns a static string or null for an unknown key.
+Use the names in the [report guide](report.md). An empty findings list
+alone can't tell you whether a check finished. The examples in this SDK
+return the validator status so scripts can apply their own coverage policy.
+
+To test a library upgrade on macOS or Linux, unpack a **trusted** older
+release for your machine. The [upgrade test](../tools/check_abi.py)
+compiles that SDK's examples with `cc`, `c++` and `rustc`. It checks the
+exported C symbols and runs the same three executables against both
+libraries. Each one gets a good book, a broken link, a truncated file
+and a missing file. From the source tree on macOS, for example,
+
+```sh
+python3 tools/check_abi.py older/epublint/sdk build/libepublint.dylib --version 0.9.0
+```
+
+On Linux use `build/libepublint.so`. Set `--version` to the new library
+version. This catches loader problems and changes to the calls those
+clients use. Your application's own integration tests are still valuable.
 
 ## Use the Rust binding
 

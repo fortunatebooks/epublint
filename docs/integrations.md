@@ -26,6 +26,8 @@ the shared library. It calls the same native code as the CLI.
 from epublint import validate
 
 result = validate("draft.epub")
+if not result.complete:
+    print("Check incomplete")
 for finding in result.messages:
     print(finding["ID"], finding["message"])
 raise SystemExit(result.status)
@@ -46,6 +48,7 @@ const { validate } = require("epublint");
 
 async function main() {
     const result = await validate(await readFile("draft.epub"));
+    if (!result.complete) console.warn("Check incomplete");
     console.log(result.report.messages);
     process.exitCode = result.status;
 }
@@ -76,7 +79,7 @@ tag with the release commit ID.
 ```yaml
 - name: Check exported book
   id: epub
-  uses: fortunatebooks/epublint@v0.8.0
+  uses: fortunatebooks/epublint@v0.9.0
   with:
     file: dist/book.epub
     accessibility: false
@@ -88,10 +91,20 @@ in the Actions runner, network access to GitHub releases and `tar`. It sends
 no book data and logs counts only. Your build already has to make the EPUB
 available to the runner.
 
-The step fails for errors and tool failures. Output `status` is 0 for a pass,
+The step fails for errors and tool failures. Output `status` is 0 for no errors,
 1 for errors and 2 for tool failure. Completed calls return `errors`
-(including fatal findings), `warnings` and `reviews`. The
-[smoke test](../.github/workflows/action-smoke.yml) exercises both outcomes.
+(including fatal findings), `warnings` and `reviews`. Check the separate
+`complete` output before publishing. A check with warnings alone can leave
+parts of a book unread. Add this step to require a [complete report](report.md).
+
+```yaml
+- name: Require all selected checks to finish
+  if: steps.epub.outputs.complete != 'true'
+  run: exit 1
+```
+
+The [smoke test](../.github/workflows/action-smoke.yml) covers a clean book,
+a protected chapter and a broken link.
 
 ## Translated repair tips
 
