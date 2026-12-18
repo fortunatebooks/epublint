@@ -73,7 +73,8 @@ def assemble(stage, dest, platform):
                    "epublintTargets.cmake", "epublintTargets-release.cmake"):
         relative = Path("lib/cmake/epublint") / config
         copy(stage / relative, sdk / relative)
-    for name in ("examples/CMakeLists.txt", "examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
+    for name in ("examples/CMakeLists.txt", "examples/check-report.cmake",
+                 "examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
                  "bindings/rust/epublint.rs", "bindings/python/epublint/__init__.py",
                  "bindings/python/README.md", "docs/embedding.md", "schema/report-v1.schema.json",
                  "docs/report.md", "docs/validation.md", "docs/accessibility.md"):
