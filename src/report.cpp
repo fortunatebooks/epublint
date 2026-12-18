@@ -27,17 +27,17 @@ void string_value(std::string& out, View s) {
 }
 } // namespace
 
-bool utf8(View s) {
+size_t utf8_prefix(View s) {
     for (size_t i = 0; i < s.size();) {
         if (static_cast<unsigned char>(s[i]) < 0x80) {
             ++i;
             continue;
         }
         auto n = next(s.data() + i, s.size() - i);
-        if (n < 1) return false;
+        if (n < 1) return i;
         i += n;
     }
-    return true;
+    return s.size();
 }
 
 std::string clean_utf8(View s) {

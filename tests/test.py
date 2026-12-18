@@ -271,8 +271,14 @@ class CliTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.check({**book(), CHAPTER: page(text)}, code)
         self.check(changed(book(False), CHAPTER, "</p>", '<img src="x.jpg"/></p>'), "RSC-005")
-        self.check({**book(), CHAPTER: '<!DOCTYPE html [<!ENTITY x SYSTEM "file:///forbidden">]>'
-                    '<html xmlns="http://www.w3.org/1999/xhtml">&x;</html>'}, "HTM-003")
+        # An unsupported declaration stops this XML parser, not the next resource.
+        declaration = ('<!DOCTYPE html [<!ENTITY x SYSTEM "file:///forbidden">]>'
+                       '<html xmlns="http://www.w3.org/1999/xhtml">&x;</html>')
+        self.check({**book(), CHAPTER: declaration}, "HTM-003")
+        errors = self.all_findings({**book(), CHAPTER: declaration, STYLE: "p {"})
+        self.assertEqual({m["ID"] for m in errors}, {"HTM-003", "CSS-008"})
+        blocked = next(m for m in errors if m["ID"] == "HTM-003")
+        self.assertEqual(blocked["locations"][0]["line"], 1)
         self.check({**book(), CHAPTER: page("<div>" * 260 + "</div>" * 260)}, "LINT-001")
         self.check({**book(), CHAPTER: page('<p id="start">' + "文" * 200000 + "</p>")})
 
@@ -302,6 +308,137 @@ class CliTest(unittest.TestCase):
         self.check({**book(), STYLE: '@import "ghost.css";'}, "RSC-007")
         self.check({**book(), STYLE: 'p {background:url("ghost.png")}'}, "RSC-007")
         self.check({**book(), STYLE: 'p {background:url("ghost.png")}', "EPUB/ghost.png": b"x"}, "RSC-008")
+
+    def all_findings(self, data):
+        self.path.write_bytes(pack(data))
+        return json.loads(self.run_cli("--json", "-", self.path, status=1).stdout)["messages"]
+
+    def test_stylesheet_bytes(self):
+        # The first malformed code unit in a comment still has a location.
+        for epub3 in (False, True):
+            for prefix in ("", "\ufeff"):
+                bad = (prefix + "p {}\r\n/* 文🌊").encode() + b"\x8e */"
+                loc = self.check({**book(epub3), STYLE: bad}, "CSS-004")["locations"][0]
+                self.assertEqual((loc["line"], loc["column"]), (2, 6))
+            for endian, order in (("utf-16-le", "little"), ("utf-16-be", "big")):
+                valid = ("\ufeff/* 🌊 */\np {}").encode(endian)
+                self.check({**book(epub3), STYLE: valid}, "CSS-003", warning=True)
+                for bad in (b"\x01", (0xd800).to_bytes(2, order), (0xdfff).to_bytes(2, order),
+                            (0xd800).to_bytes(2, order) + (65).to_bytes(2, order)):
+                    issue = self.check({**book(epub3), STYLE: valid + bad}, "CSS-004")
+                    loc = issue["locations"][0]
+                    self.assertEqual((loc["line"], loc["column"]), (2, 5))
+        for label in ("utf8", "UTF-8", "unicode-1-1-utf-8"):
+            self.check({**book(), STYLE: f'@charset "{label}"; p {{ color: red }}'})
+
+    def test_spread_and_refinements(self):
+        for key, value in (("spread", "portrait"), ("orientation", "portrait")):
+            d = changed(book(), OPF, "</metadata>", f'<meta property="rendition:{key}">{value}</meta></metadata>')
+            self.check(d, "OPF-086" if key == "spread" else None, warning=True)
+        d = changed(book(), OPF, 'idref="ch"', 'idref="ch" properties="rendition:spread-portrait"')
+        self.check(d, "OPF-086", warning=True)
+        d = changed(book(), OPF, "</metadata>", '<meta property="title-type" refines="title">main</meta></metadata>')
+        self.assertEqual([i["ID"] for i in self.all_findings(d)], ["RSC-005"])
+
+    def test_overlay_durations(self):
+        data = changed(book(), OPF, 'id="ch"', 'id="ch" media-overlay="mo"')
+        data = changed(data, OPF, "</manifest>",
+                       '<item id="mo" href="a.smil" media-type="application/smil+xml"/></manifest>')
+        data["EPUB/a.smil"] = ('<smil xmlns="http://www.w3.org/ns/SMIL" version="3.0"><body>'
+                              '<par><text src="text/chapter.xhtml#start"/></par></body></smil>')
+        one = '<meta property="media:duration" refines="#mo">00:01:00.2</meta>'
+        total = '<meta property="media:duration">60.2s</meta>'
+
+        def overlay(metadata):
+            return changed(data, OPF, "</metadata>", metadata + "</metadata>")
+
+        for seconds in ("59.2", "60.2", "61.2"):
+            self.check(overlay(one + total.replace("60.2", seconds)))
+        for seconds in ("59.199", "61.201"):
+            self.check(overlay(one + total.replace("60.2", seconds)), "MED_016", warning=True)
+        for bad in (one * 2 + total, one + total * 2, one + total + one.replace("#mo", "#ch")):
+            self.check(overlay(bad), "RSC-005")
+
+    def test_external_svg_embeds(self):
+        original = changed(book(), OPF, "</manifest>",
+                           '<item id="art" href="art.svg" media-type="image/svg+xml"/></manifest>')
+        original["EPUB/art.svg"] = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'
+        for element in ('<img src="../art.svg" alt=""/>', '<object data="../art.svg"/>',
+                        '<iframe src="../art.svg"></iframe>'):
+            data = changed(original, CHAPTER, "</p>", element + "</p>")
+            self.check(data)
+            self.check(changed(data, OPF, 'id="ch"', 'id="ch" properties="svg"'))
+        self.check(changed(original, OPF, 'id="ch"', 'id="ch" properties="svg"'), "OPF-015")
+
+    def test_both_ends_of_a_duplicate(self):
+        for v3 in (False, True):
+            data = changed(book(v3), CHAPTER, "</body>", '\n<p id="start">Two</p>\n<p id="start">Three</p></body>')
+            errors = [i for i in self.all_findings(data) if i["ID"] == "RSC-005"]
+            self.assertEqual([i["locations"][0]["line"] for i in errors], [3, 4, 5])
+            self.assertTrue(all("start" in i["message"] for i in errors))
+
+    def test_optional_control_file(self):
+        for name in ("signatures", "encryption"):
+            invalid = {**book(), f"META-INF/{name}.xml": book()[CONTROL]}
+            self.assertEqual([m["ID"] for m in self.all_findings(invalid)], ["RSC-005"])
+
+    def test_dictionary_scope(self):
+        def dictionary(entries):
+            data = changed(book(), OPF, "</metadata>", "<dc:type>dictionary</dc:type></metadata>")
+            return changed(data, CHAPTER, "</body>",
+                           '<section epub:type="dictionary">' + entries + '</section>'
+                           '<article><p>Ordinary article outside the dictionary.</p></article></body>')
+
+        term = "<p><dfn>Sea</dfn> A body of water.</p>"
+        short = f'<aside hidden="" epub:type="condensed-entry">{term}</aside>'
+        self.check(dictionary("<article>" + term + "</article>"))
+        self.check(dictionary("<article>" + term + short + "</article>"))
+        for entry in (term, "<article>" + short + "</article>", "<article/>",
+                      "<article>" + term + short.replace('hidden=""', "") + "</article>"):
+            self.check(dictionary(entry), "RSC-005")
+
+    def test_region_navigation(self):
+        data = changed(book(), OPF, "</manifest>", '<item id="regions" href="regions.xhtml" '
+                       'media-type="application/xhtml+xml" properties="data-nav"/></manifest>')
+        data = changed(data, OPF, 'idref="ch"', 'idref="ch" properties="rendition:layout-pre-paginated"')
+        data = changed(data, CHAPTER, '</head>', '<meta name="viewport" content="width=600,height=900"/></head>')
+        link = '<a href="text/chapter.xhtml#xywh=percent:5,5,15,15"></a>'
+        follow = '<ol><li>' + link + '</li></ol>'
+
+        def regions(content):
+            nav = '<nav epub:type="region-based"><ol><li>' + content + '</li></ol></nav>'
+            return {**data, 'EPUB/regions.xhtml': page(nav)}
+
+        for valid in (link, link + follow, '<span>' + link * 2 + '</span>'):
+            self.check(regions(valid))
+        for invalid in ("", follow, link * 2, link + follow * 2, '<span>' + link + '</span>',
+                        '<span><b/>' + link + '</span>', '<a/>'):
+            self.check(regions(invalid), "RSC-005")
+        self.check(regions(link.replace('</a>', '<b>Text</b></a>')), "RSC-017", warning=True)
+
+    def test_fixed_layout_diagnostics(self):
+        props = ["rendition:layout-pre-paginated", "rendition:layout-reflowable"]
+        for pair in (props, props[::-1]):
+            data = changed(book(), OPF, 'idref="ch"', f'idref="ch" properties="{" ".join(pair)}"')
+            self.assertEqual({m["ID"] for m in self.all_findings(data)}, {"RSC-005", "HTM-046"})
+        data = changed(book(), OPF, 'idref="ch"', 'idref="ch" properties="' + props[0] + '"')
+        data = changed(data, CHAPTER, '</head>', '<meta name="viewport" content="initial-scale=1"/>'
+                       '<meta name="viewport" content="width=600,height=900"/></head>')
+        findings = self.all_findings(data)
+        self.assertEqual([m["ID"] for m in findings], ["HTM_056"] * 2)
+        self.assertIn("width", findings[0]["message"])
+        self.assertIn("height", findings[1]["message"])
+
+    def test_style_and_param_by_version(self):
+        for epub3 in (False, True):
+            data = book(epub3)
+            add = lambda markup: changed(data, CHAPTER, "</head>", markup + "</head>")
+            self.check(add('<style type="TEXT/CSS">p {color: red}</style>'))
+            self.check(add('<style>p {color: red}</style>'), None if epub3 else "RSC-005")
+            param = '<object data="../style.css"><param name="size" value="12"/>Text</object>'
+            self.check(changed(data, CHAPTER, '</p>', param + '</p>'), "RSC-005" if epub3 else None)
+        self.check(add('<style type="xhtml/css">p {color: red}</style>'), "RSC-005")
+        self.check(changed(book(False), CHAPTER, '</p>', '<param name="size"/></p>'), "RSC-005")
 
     def test_version_specific_constraints(self):
         v2, v3 = book(False), book()
@@ -355,7 +492,8 @@ class CliTest(unittest.TestCase):
         out = json.loads(self.run_cli("--json", "-", self.path, status=1).stdout)
         self.assertEqual(len(out["messages"]), 1000)
         self.assertTrue(out["checker"]["messagesTruncated"])
-        self.assertEqual(out["checker"]["nError"], 1099)
+        # Include the first use of the duplicated ID as well as the repeats.
+        self.assertEqual(out["checker"]["nError"], 1100)
 
     def test_navigation_and_url_context(self):
         base = changed(book(), CHAPTER, "</head>", '<base href="https://example.org/docs/"/></head>')
@@ -492,7 +630,7 @@ class CliTest(unittest.TestCase):
         d[NAV] = d[NAV].replace("</body>", '<p id="dup"/>' * 1020 + "</body>")
         self.path.write_bytes(pack(d))
         result = json.loads(self.run_cli("--json", "-", self.path, status=1).stdout)
-        self.assertEqual(result["checker"]["nError"], 1004 + 1019)
+        self.assertEqual(result["checker"]["nError"], 1005 + 1020)
         self.assertEqual(len(result["messages"]), 1000)
         self.assertTrue(result["checker"]["messagesTruncated"])
 

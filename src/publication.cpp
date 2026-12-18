@@ -95,7 +95,8 @@ void viewport(Context c, const Summary& d) {
         }
         if (!good || !nonzero) c.err("HTM_057", "Invalid viewport " + std::string(name) + ".", at);
     }
-    if (!width || !height) c.err("HTM_056", "Both width and height are required in the viewport.", at);
+    if (!width) c.err("HTM_056", "The viewport is missing a width.", at);
+    if (!height) c.err("HTM_056", "The viewport is missing a height.", at);
 }
 
 struct Publication {
@@ -123,12 +124,12 @@ struct Publication {
                 entry,
                 [&](View chunk) {
                     if (chunk.size() == entry.size)
-                        check_css(doc, item.path, chunk);
+                        check_stylesheet(doc, item.path, chunk);
                     else
                         combined += chunk;
                 },
                 packed);
-            if (!combined.empty()) check_css(doc, item.path, combined);
+            if (!combined.empty()) check_stylesheet(doc, item.path, combined);
         } else if (xml_type(item.type)) {
             read_content(zip, xml, item, v3, doc, packed);
         } else if (zip.unpacked()) {
@@ -150,7 +151,7 @@ struct Publication {
 
     std::shared_ptr<const Summary> summary(const Item& item, bool v3, View prefix) {
         const auto& e = *item.entry;
-        bool nav = (item.properties & Nav) != 0;
+        auto nav = item.properties & (Nav | DataNav);
         // Byte identity is stronger than a ZIP CRC or modification time. The
         // cache contains only local facts. Package and graph rules run afresh.
         bool eligible = previous && e.packed <= 512 * KiB && !ocf.obfuscated.contains(item.path) &&
@@ -163,8 +164,9 @@ struct Publication {
                 auto& old = it->second;
                 if (old.summary && old.unpacked == zip.unpacked() &&
                     old.summary->accessibility == (report.accessibility && content_type(item.type)) &&
-                    old.v3 == v3 && old.nav == nav && old.type == item.type && old.method == e.method &&
-                    old.size == e.size && old.crc == e.crc && old.packed == *packed) {
+                    old.v3 == v3 && old.navigation == nav && old.type == item.type &&
+                    old.method == e.method && old.size == e.size && old.crc == e.crc &&
+                    old.packed == *packed) {
                     auto result = old.summary;
                     ++report.cache_hits;
                     retain(item, std::move(old));
@@ -304,7 +306,7 @@ struct Publication {
             seen.emplace(zip.find(ocf.mapping));
             report.link(container_path, ocf.mapping);
         }
-        bool any = false;
+        bool any = false, missing_shared_type = false;
         for (const auto& root : ocf.roots) {
             report.link(container_path, root);
             auto entry = zip.find(root);
@@ -326,9 +328,14 @@ struct Publication {
                         c.warn("RSC-017", "Provide selection criteria for additional renditions.", p);
                 }
             }
-            if (ocf.metadata && ocf.edupub != book.edupub)
+            if (ocf.metadata && book.edupub && !ocf.edupub && !missing_shared_type) {
+                Context{report, "META-INF/metadata.xml"}.err(
+                    "RSC-005", "Shared metadata is missing the EDUPUB type declared by a rendition.");
+                missing_shared_type = true;
+            }
+            if (ocf.metadata && ocf.edupub && !book.edupub)
                 Context{report, root}.err(
-                    "RSC-005", "EDUPUB type must agree across all renditions and shared metadata.");
+                    "RSC-005", "This rendition is missing the EDUPUB type declared in shared metadata.");
             any = true;
             process(book);
         }
@@ -405,9 +412,8 @@ void Publication::graph(Package& book) {
         rdfa |= doc.rdfa;
         if (doc.region && !(item.properties & DataNav))
             c.err("HTM-052", "Region navigation must be in a data navigation document.");
-        if ((item.properties & DataNav) && (doc.untyped_nav || doc.bad_region))
-            c.err("RSC-005", "Invalid data navigation structure or missing navigation type.");
-        if (doc.bad_region) c.warn("RSC-017", "Region navigation should contain an ordered list.");
+        if ((item.properties & DataNav) && doc.untyped_nav)
+            c.err("RSC-005", "A data navigation section needs an epub:type.");
         if (item.properties & Index && !doc.index) {
             pkg.err("OPF-015", "No index in the declared index document.", item.pos);
             c.err("RSC-005", "Expected index semantics.");
@@ -502,7 +508,12 @@ void Publication::graph(Package& book) {
             }
             auto type = View(dest->type);
             View mime = trim(type.substr(0, type.find(';')));
-            if (mime == svg && role == Role::image && (item.properties & InlineSvg)) actual |= InlineSvg;
+            // External SVG embeds may be declared. Only inline markup requires the property.
+            if (mime == svg && (item.properties & InlineSvg) &&
+                (role == Role::image || role == Role::object || role == Role::frame ||
+                 role == Role::poster || role == Role::picture_image || role == Role::picture_source ||
+                 role == Role::background))
+                actual |= InlineSvg;
             if (role == Role::region && !dest->fixed)
                 c.err("NAV-009", "Region navigation requires fixed layout.", r.pos);
             if (link || role == Role::search) {

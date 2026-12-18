@@ -64,7 +64,7 @@ struct Summary : Log {
     u32 features = 0, toc = 0, page_lists = 0, landmarks = 0, viewports = 0;
     bool page_break = false, dictionary = false, viewbox = false, parsed = true, v3 = true;
     bool index = false, index_entries = false, microdata = false, rdfa = false;
-    bool untyped_nav = false, region = false, bad_region = false;
+    bool untyped_nav = false, region = false;
     Budget cost;
 
     void save(std::string& slot, View text) {
@@ -156,12 +156,15 @@ struct Container {
 Container read_container(Archive&, Xml&, Log&);
 bool read_package(Archive&, Xml&, Log&, Budget&, const Entry&, Package&);
 void read_content(Archive&, Xml&, const Item&, bool v3, Summary&, std::optional<View>);
-void check_css(Summary&, View path, View source, Pos start = {1, 1}, bool declarations = false);
+void check_stylesheet(Summary&, View path, View bytes);
+void check_css(Summary&, View path, View source, Pos start, bool declarations = false);
 
 struct Cached {
     std::string packed, type;
     u32 size, crc, method;
-    bool v3, nav, unpacked;
+    bool v3;
+    u32 navigation;
+    bool unpacked;
     std::shared_ptr<const Summary> summary;
 };
 

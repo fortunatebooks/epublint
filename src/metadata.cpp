@@ -88,6 +88,8 @@ bool accessibility_term(View term) {
 
 void Metadata::property(Context c, View name, View refinement, View value, Pos at) {
     if (name == "schema:accessibilityFeature") accessibility |= value != "none" && !value.empty();
+    if (name == "rendition:spread" && value == "portrait")
+        c.warn("OPF-086", "The portrait-only spread setting is deprecated.", at);
     if (name == "source-of" && value != "pagination")
         c.err("RSC-005", "Expected pagination as the source-of value.", at);
     for (u32 i = 0; i < std::size(publication_properties); ++i) {
@@ -104,9 +106,10 @@ void Metadata::property(Context c, View name, View refinement, View value, Pos a
     for (u32 i = 0; i < std::size(refinements); ++i) {
         const auto& r = refinements[i];
         if (name != r.name) continue;
-        if (refinement.starts_with('#'))
+        // PackageReader already reported a malformed refines attribute.
+        if (refinement.starts_with('#') && refinement.size() > 1)
             pending.push_back({std::string(refinement.substr(1)), at, i});
-        else if (!r.targets.empty() && name != "belongs-to-collection")
+        else if (refinement.empty() && !r.targets.empty() && name != "belongs-to-collection")
             c.err("RSC-005", "The " + quote(name) + " property requires a refines target.", at);
         return;
     }

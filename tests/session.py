@@ -50,6 +50,13 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(*reports)
         return {m["ID"] for m in json.loads(reports[0])["messages"]}
 
+    def test_region_rules_follow_the_manifest(self):
+        plain = changed(book(), CHAPTER, "</body>", '<nav epub:type="region-based"/></body>')
+        as_data = changed(plain, OPF, 'id="ch"', 'id="ch" properties="data-nav"')
+        self.assertEqual(self.validate(plain, 1, 0), {"HTM-052"})
+        self.assertIn("RSC-005", self.validate(as_data, 1, 2))
+        self.assertEqual(self.validate(plain, 1, 2), {"HTM-052"})
+
     def test_excerpt_consent_is_per_call(self):
         data = pack(changed(book(), NAV, "#start", "#strat"))
         for flags, hits in [(0, 0), (1, 3), (0, 3)]:

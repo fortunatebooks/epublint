@@ -14,24 +14,41 @@ void append(std::string& out, int code) {
     out.append(reinterpret_cast<const char*>(buf), size_t(n));
 }
 
-std::string from_utf16(View s, bool le) {
-    std::string result;
+// Leave the valid prefix in result on failure, so we can locate the error.
+bool from_utf16(View s, bool le, std::string& result) {
     auto word = [=](size_t i) {
         return int(static_cast<unsigned char>(s[i + !le])) |
                (int(static_cast<unsigned char>(s[i + le])) << 8);
     };
     for (size_t i = 2; i + 1 < s.size(); i += 2) {
         int ch = word(i);
-        if (ch >= 0xd800 && ch <= 0xdbff && i + 3 < s.size()) {
+        if (ch >= 0xd800 && ch <= 0xdbff) {
+            if (i + 3 >= s.size()) return false;
             int lo = word(i + 2);
-            if (lo >= 0xdc00 && lo <= 0xdfff) {
-                ch = 0x10000 + ((ch - 0xd800) << 10) + lo - 0xdc00;
-                i += 2;
-            }
-        }
+            if (lo < 0xdc00 || lo > 0xdfff) return false;
+            ch = 0x10000 + ((ch - 0xd800) << 10) + lo - 0xdc00;
+            i += 2;
+        } else if (ch >= 0xdc00 && ch <= 0xdfff)
+            return false;
         append(result, ch);
     }
-    return result;
+    return s.size() % 2 == 0;
+}
+
+void advance(Pos& at, View s, size_t i) {
+    char c = s[i - 1];
+    if (c == '\n' || c == '\r' || c == '\f') {
+        if (c != '\n' || i < 2 || s[i - 2] != '\r') ++at.line;
+        at.column = 1;
+    } else if ((static_cast<unsigned char>(c) & 0xc0) != 0x80)
+        ++at.column;
+}
+
+// Only malformed stylesheets need a second scan for the failing position.
+Pos end_position(View prefix) {
+    Pos at{1, 1};
+    for (size_t i = 1; i <= prefix.size(); ++i) advance(at, prefix, i);
+    return at;
 }
 
 struct Block {
@@ -49,11 +66,7 @@ class Css : public Context {
 
     char next() {
         char c = s[i++];
-        if (c == '\n' || c == '\r' || c == '\f') {
-            if (c != '\n' || i < 2 || s[i - 2] != '\r') ++at.line;
-            at.column = 1;
-        } else if ((static_cast<unsigned char>(c) & 0xc0) != 0x80)
-            ++at.column;
+        advance(at, s, i);
         return c;
     }
 
@@ -294,27 +307,44 @@ class Css : public Context {
 } // namespace
 
 void check_css(Summary& doc, View path, View source, Pos start, bool declarations) {
+    // Embedded styles are already decoded by the XML parser.
+    Css(doc, path, source, start).parse(declarations);
+}
+
+void check_stylesheet(Summary& doc, View path, View source) {
     Context c{doc, path};
-    bool has_bom = source.starts_with("\xff\xfe") || source.starts_with("\xfe\xff") ||
-                   source.starts_with("\xef\xbb\xbf");
+    Pos start{1, 1};
     std::string converted;
     if (source.starts_with("\xff\xfe") || source.starts_with("\xfe\xff")) {
+        if (!from_utf16(source, source.starts_with("\xff\xfe"), converted)) {
+            c.err("CSS-004", "Invalid UTF-16 in stylesheet.", end_position(converted));
+            return;
+        }
         c.warn("CSS-003", "Prefer UTF-8 for stylesheets.", start);
-        converted = from_utf16(source, source.starts_with("\xff\xfe"));
         source = converted;
-    } else if (source.starts_with("\xef\xbb\xbf"))
-        source.remove_prefix(3);
-    if (!utf8(source)) {
-        c.err("CSS-004", "Invalid UTF-8 in stylesheet.", start);
-        return;
+    } else {
+        const bool bom = source.starts_with("\xef\xbb\xbf");
+        if (bom) source.remove_prefix(3);
+        auto prefix = utf8_prefix(source);
+        if (prefix != source.size()) {
+            c.err("CSS-004", "Invalid UTF-8 in stylesheet.", end_position(source.substr(0, prefix)));
+            return;
+        }
+        // CSS Syntax §3.2. A BOM takes precedence. Only an exact byte
+        // sequence at the start can declare a fallback encoding.
+        if (!bom && source.starts_with("@charset \"")) {
+            auto label = source.substr(0, 1024).substr(10);
+            auto end = label.find('"');
+            if (end != View::npos && end + 1 < label.size() && label[end + 1] == ';') {
+                auto declared = lowercase(trim(label.substr(0, end)));
+                if (!one_of(declared, "utf-8", "utf8", "unicode-1-1-utf-8", "unicode11utf8",
+                            "unicode20utf8", "x-unicode20utf8", "utf-16", "utf-16be", "utf-16le",
+                            "unicodefffe", "csunicode", "iso-10646-ucs-2", "ucs-2", "unicode",
+                            "unicodefeff"))
+                    c.err("CSS-004", "Unsupported stylesheet encoding.", start);
+            }
+        }
     }
-    if (!has_bom && source.starts_with("@charset \"")) {
-        auto t = source.substr(10);
-        auto declared = t.substr(0, t.find('"'));
-        if (!ieq(declared, "utf-8") && !ieq(declared, "utf-16") && !ieq(declared, "utf-16be") &&
-            !ieq(declared, "utf-16le"))
-            c.err("CSS-004", "Unsupported stylesheet encoding.", start);
-    }
-    Css(doc, path, source, start).parse(declarations);
+    check_css(doc, path, source, start);
 }
 } // namespace lint

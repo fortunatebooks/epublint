@@ -110,7 +110,12 @@ inline bool font_type(View t) {
            one_of(t, "application/vnd.ms-opentype", "application/font-sfnt", "application/font-woff");
 }
 
-bool utf8(View s);
+size_t utf8_prefix(View s);
+
+inline bool utf8(View s) {
+    return utf8_prefix(s) == s.size();
+}
+
 void normalize_path(std::string& s);
 std::string clean_utf8(View s);
 

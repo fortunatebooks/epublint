@@ -44,7 +44,10 @@ std::optional<double> clock_value(View value) {
         }
         if (!std::isfinite(number) || (field && number >= 60)) return {};
         seconds = seconds * 60 + number;
-        if (n == View::npos) return seconds * scale;
+        if (n == View::npos) {
+            if (!std::isfinite(seconds * scale)) return {};
+            return seconds * scale;
+        }
         s.remove_prefix(n + 1);
     }
     return {};

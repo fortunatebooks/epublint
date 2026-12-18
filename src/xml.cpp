@@ -112,8 +112,14 @@ struct Callbacks {
     static void XMLCALL entity(void* p, const char*, int parameter, const char* value, int length,
                                const char*, const char* system, const char*, const char*) {
         invoke(p, [&](Visitor& d) {
-            if (system || parameter || !value)
-                throw Stop{"HTM-003", "External and parameter entities are disabled.", std::string(d.path)};
+            if (system || parameter || !value) {
+                // Stop this XML document at the declaration. The archive reader
+                // still completes the CRC, and independent documents can run.
+                d.fatal("HTM-003", "External and parameter entities are disabled.", d.pos());
+                static_cast<Callbacks*>(p)->abort = true;
+                XML_StopParser(d.parser, XML_FALSE);
+                return;
+            }
             if (++static_cast<Callbacks*>(p)->entities > 128 || length > 1024 ||
                 View(value, size_t(length)).find_first_of("&<") != View::npos)
                 limit("Complex entity expansion is disabled.");
@@ -183,6 +189,7 @@ bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optiona
         left -= block.size();
         auto status = XML_Parse(parser_, block.data(), int(block.size()), left == 0);
         if (callbacks.pending) std::rethrow_exception(callbacks.pending);
+        if (callbacks.abort) return;
         if (status != XML_STATUS_OK) {
             auto code = XML_GetErrorCode(parser_);
             if (code == XML_ERROR_NO_MEMORY) throw std::bad_alloc();

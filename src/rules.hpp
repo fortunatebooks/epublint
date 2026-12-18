@@ -172,7 +172,8 @@ struct Vocabulary {
         add("abbr b bdo cite code em i kbd q samp small strong sub sup var", Other, PhrasingOnly);
         add("del ins ruby rt rp u s colgroup caption");
         add("legend optgroup option select textarea", Other, Modern);
-        add("col param", Other, Empty);
+        add("col", Other, Empty);
+        add("param", Other, Empty | Legacy);
         add("acronym big rb rbc rtc tt", Other, Legacy);
         add("bdi canvas data datalist mark meter output progress slot template", Other, Modern);
         add("embed", Embed, Empty | Modern);

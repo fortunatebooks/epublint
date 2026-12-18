@@ -3,6 +3,8 @@
 #include "metadata.hpp"
 #include "semantics.hpp"
 
+#include <cmath>
+
 namespace lint {
 namespace {
 bool uuid(View s) {
@@ -30,7 +32,11 @@ constexpr std::pair<View, u32> properties[] = {
 struct PackageReader final : Visitor {
     Package& book;
     Budget& budget;
-    Set ids, prefixes, durations;
+    Set ids, prefixes;
+    Map<double> durations;
+    double total_seconds = 0;
+    Pos total_at;
+    bool durations_valid = true;
     Map<std::string> refinements;
     AccessMetadata access;
     Metadata facts;
@@ -288,12 +294,26 @@ struct PackageReader final : Visitor {
             } else if (property == "source-of" && s == "pagination")
                 book.pagination_source = true;
             else if (property == "media:duration") {
-                if (!clock_value(s) || s.starts_with("npt="))
+                auto seconds = clock_value(s);
+                if (!seconds || s.starts_with("npt=")) {
                     err("RSC-005", "Invalid media overlay duration.", at);
-                if (refines.empty())
+                    durations_valid = false;
+                }
+                if (refines.empty()) {
+                    if (duration) {
+                        syntax("Provide only one total duration.");
+                        durations_valid = false;
+                    }
                     duration = true;
-                else
-                    durations.insert(refines.substr(1));
+                    total_seconds = seconds.value_or(0);
+                    total_at = at;
+                } else if (refines.starts_with('#') && refines.size() > 1) {
+                    if (!durations.emplace(refines.substr(1), seconds.value_or(0)).second) {
+                        err("RSC-005", "Provide only one duration for this media overlay.", at);
+                        durations_valid = false;
+                    }
+                } else
+                    durations_valid = false;
             } else if (property == "media:active-class")
                 book.active_class = s;
             else if (property == "media:playback-active-class")
@@ -409,8 +429,8 @@ struct PackageReader final : Visitor {
                     override_groups |= bit;
                 }
             }
-            if (property_name == "rendition:align-x-center")
-                warn("OPF-086", "The align-x-center override is deprecated.", pos());
+            if (one_of(property_name, "rendition:align-x-center", "rendition:spread-portrait"))
+                warn("OPF-086", "The " + quote(property_name) + " override is deprecated.", pos());
             if (!one_of(property_name, "page-spread-left", "page-spread-right") &&
                 property_name.find(':') == View::npos)
                 err("OPF-027", "Unknown spine property " + quote(property_name) + ".", pos());
@@ -426,7 +446,9 @@ struct PackageReader final : Visitor {
         if (has(props, "rendition:layout-reflowable")) {
             if (roll)
                 syntax("A roll layout cannot be overridden as reflowable.");
-            else
+            else if (!fixed.has_value())
+                // A conflicting pair already has a syntax error. Keep checking
+                // the fixed-layout constraints regardless of token order.
                 fixed = false;
         }
         budget.charge(key.size());
@@ -589,7 +611,8 @@ void PackageReader::finish() {
     if (!titles || !languages || !identifiers) syntax("Include dc:title, dc:language and dc:identifier.");
     if (!unique.empty() && book.uid.empty())
         err("OPF-030", "unique-identifier must select a dc:identifier.");
-    if (book.items.empty() || book.spine.empty()) syntax("Manifest and spine must not be empty.");
+    if (manifest && book.items.empty()) syntax("The manifest needs at least one item.");
+    if (spine && book.spine.empty()) syntax("The spine needs at least one itemref.");
     if (v3 && modified != 1) syntax("Provide exactly one unrefined dcterms:modified timestamp.");
     if (log.accessibility && metadata) access.finish(*this);
     facts.finish(*this);
@@ -665,6 +688,8 @@ void PackageReader::finish() {
         } else if (toc->type != ncx)
             err("OPF-050", "The spine toc must identify an NCX.");
     }
+    long double overlay_seconds = 0;
+    size_t overlays = 0;
     for (auto& item : book.items) {
         if (!item.fallback.empty()) {
             auto target = book.by_id.find(item.fallback);
@@ -679,9 +704,25 @@ void PackageReader::finish() {
                 err("RSC-005", "media-overlay must reference a SMIL item from a content document.",
                     item.pos);
         }
-        if (v3 && item.type == smil && (!duration || !durations.contains(item.id)))
-            err("RSC-005", "Media overlays require individual and total duration metadata.", item.pos);
+        if (v3 && item.type == smil) {
+            ++overlays;
+            auto found_duration = durations.find(item.id);
+            if (!duration || found_duration == durations.end()) {
+                err("RSC-005", "Media overlays require individual and total duration metadata.", item.pos);
+                durations_valid = false;
+            } else
+                overlay_seconds += found_duration->second;
+        }
     }
+    for (const auto& [key, _] : durations) {
+        if (const auto* target = book.identifier(key); target && target->type != smil)
+            err("RSC-005", "A duration must refine a media overlay.", target->pos);
+    }
+    // EPUB 3.3 permits one second of rounding error in either direction.
+    if (overlays && durations.size() == overlays && durations_valid &&
+        std::abs(overlay_seconds - total_seconds) > 1.0L + 1e-9L)
+        warn("MED_016", "Total duration differs from the sum of the media overlays by more than a second.",
+             total_at);
     auto& items = book.items;
     std::vector<unsigned char> state(items.size(), 0);
     std::vector<u32> trail;

@@ -4,8 +4,8 @@ namespace lint {
 namespace {
 struct Control final : Visitor {
     Container& ocf;
-    Set ids;
-    bool obfuscated = false, encrypted_data = false, rootfiles = false;
+    Map<Pos> ids;
+    bool obfuscated = false, encrypted_data = false, rootfiles = false, wrong_root = false;
     u32 groups = 0;
     View root;
 
@@ -14,7 +14,11 @@ struct Control final : Visitor {
 
     void open(QName name, Attrs a) override {
         if (depth == 1) {
-            if (!name.is(ns_container, root)) syntax("Expected the OCF " + quote(root) + " root element.");
+            if (!name.is(ns_container, root)) {
+                syntax("Expected the OCF " + quote(root) + " root element.");
+                wrong_root = true;
+                return;
+            }
             if (root == "container") {
                 unprefixed(a, root, "version");
                 if (a.get("version") != "1.0") syntax("Expected container version 1.0.");
@@ -86,7 +90,19 @@ struct Control final : Visitor {
             }
             return;
         }
-        if (auto id = a.get("Id"); !id.empty() && !ids.emplace(id).second) syntax("Duplicate XML Id.");
+        // Never interpret children of an unrelated XML vocabulary as encryption
+        // or signature instructions. Expat still checks well-formedness.
+        if (wrong_root) return;
+        if (auto id = a.get("Id"); !id.empty()) {
+            auto [found, added] = ids.emplace(id, pos());
+            if (!added) {
+                if (found->second.line) {
+                    err("RSC-005", "XML Id " + quote(id) + " is used more than once.", found->second);
+                    found->second = {};
+                }
+                syntax("Duplicate XML Id " + quote(id) + ".");
+            }
+        }
         if (root == "encryption") {
             if (depth == 2 && (name.uri != ns_enc || !one_of(name.local, "EncryptedData", "EncryptedKey")))
                 syntax("Unexpected encryption child.");

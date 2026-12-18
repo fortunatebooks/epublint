@@ -18,6 +18,7 @@ struct Frame {
     u32 flags = 0, ancestors = 0, children = 0;
     Role links = Role::link;
     bool text = false, label = false, list = false, fallback = false, dictionary_entry = false;
+    bool dictionary = false, has_entry = false, condensed = false;
     u32 reference = missing, group = 0, table = 0;
 };
 
@@ -42,7 +43,8 @@ bool positive_length(View value) {
 struct DocumentReader final : Visitor {
     Summary& doc;
     std::unique_ptr<Accessibility> audit;
-    const bool navigation;
+    const bool navigation, data_navigation;
+    bool wrong_root = false;
     std::array<Frame, 257> frames;
     u32 sequence = 0, heads = 0, bodies = 0, titles = 0, maps = 0, points = 0, styles = 0, keys = 0;
     bool play_order_seen = false;
@@ -50,6 +52,9 @@ struct DocumentReader final : Visitor {
     std::string time_text;
     size_t time_depth = 0;
     // These references resolve within a single document and die with the reader.
+    // The book only needs the ordinal of each ID to check reading order.
+    // Keep its first location until this document closes, then discard it.
+    std::vector<Pos> first_ids;
     std::vector<std::pair<std::string, Pos>> local_targets;
 
     struct HeaderTarget {
@@ -65,7 +70,8 @@ struct DocumentReader final : Visitor {
 
     DocumentReader(const Item& item, bool epub3, Summary& result)
         : Visitor({result, item.path}, item.type, epub3), doc(result),
-          navigation((item.properties & Property::Nav) != 0) {
+          navigation((item.properties & Property::Nav) != 0),
+          data_navigation((item.properties & DataNav) != 0) {
         if (doc.accessibility) audit = std::make_unique<Accessibility>(*this);
     }
 
@@ -74,7 +80,17 @@ struct DocumentReader final : Visitor {
             ((!v3 || media != xhtml) && !ncname(key)))
             syntax("Invalid identifier " + quote(key) + ".");
         doc.cost.charge(key.size());
-        if (!doc.ids.emplace(key, sequence).second) syntax("Duplicate ID " + quote(key) + ".");
+        auto [entry, added] = doc.ids.emplace(key, u32(first_ids.size() + 1));
+        if (added) {
+            first_ids.push_back(pos());
+        } else {
+            auto& first = first_ids[entry->second - 1];
+            if (first.line) {
+                err("RSC-005", "ID " + quote(key) + " is also used later in this file.", first);
+                first = {}; // Report the first occurrence only once.
+            }
+            syntax("Duplicate ID " + quote(key) + ".");
+        }
     }
 
     void ref(View url, Role role, View type = {}, bool fallback = false) {
@@ -198,9 +214,12 @@ struct DocumentReader final : Visitor {
                 words(v, [&](View term) {
                     if (term == "pagebreak")
                         doc.page_break = true;
-                    else if (term == "dictionary")
-                        doc.dictionary = true;
-                    else if (term == "index")
+                    else if (term == "dictionary") {
+                        if (f.tag == Body || f.tag == Section)
+                            doc.dictionary = f.dictionary = true;
+                        else
+                            syntax("Use dictionary on a body or section element.");
+                    } else if (term == "index")
                         doc.index = true;
                     else if (term == "index-entry-list" || term == "index-entry")
                         doc.index_entries = true;
@@ -275,6 +294,7 @@ struct DocumentReader final : Visitor {
         // Transparent elements such as links inherit a phrasing-only context.
         if (tag == A && (parent.flags & rules::PhrasingOnly || !v3)) f.flags |= rules::PhrasingOnly;
         if (tag == Style && p != Head && p != Foreign) syntax("Place XHTML style elements in the head.");
+        if (!v3 && n.local == "param" && p != Object) syntax("A param must be inside an object.");
         if (tag == Base && p != Head) syntax("The base element belongs in the head.");
         if (p == Title || p == Script || p == Style) syntax("Only text is allowed in this element.");
         if (tag == DetailsSummary && (p != Details || parent.children != 1))
@@ -358,9 +378,17 @@ struct DocumentReader final : Visitor {
                 syntax("Navigation sections need an epub:type.");
         }
         if (f.links == Role::region) {
-            if ((parent.tag == Nav && f.tag != Ol) || (parent.tag == A && f.tag != Meta) ||
-                (parent.tag == Li && f.tag != A && f.tag != Ol))
-                doc.bad_region = true;
+            if (!data_navigation) return; // The manifest check reports HTM-052.
+            // A synthetic region pairs two adjacent targets inside a span.
+            // Its anchors need no text. Ordinary TOC labelling rules don't apply.
+            if (parent.tag == Li && parent.children == 1)
+                parent.label = f.tag == A || f.tag == Span;
+            else if (parent.tag == Li && (parent.children > 2 || f.tag != Ol))
+                syntax("A region link may only be followed by one ordered list.");
+            else if (parent.tag == Nav && f.tag == Ol)
+                parent.list = true;
+            else if (parent.tag == Span && frames[depth - 2].tag == Li && f.tag != A)
+                syntax("A paired region can contain only links.");
             return;
         }
         if (!navigation || f.links == Role::link) return;
@@ -446,6 +474,8 @@ struct DocumentReader final : Visitor {
         case A:
         case Area: {
             auto href = a.get("href");
+            if (data_navigation && f.links == Role::region && !href.data())
+                syntax("A region link needs an href.");
             if (href.data()) {
                 if (f.links == Role::landmark) {
                     auto kind = a.get("type", ns_epub);
@@ -542,6 +572,9 @@ struct DocumentReader final : Visitor {
             break;
         }
         case Style:
+            if (v3 && a.contains("type") && !ieq(a.get("type"), "text/css"))
+                syntax("Omit type on style, or use text/css.");
+            if (!v3 && trim(a.get("type")).empty()) syntax("EPUB 2 style elements need a type.");
             start_style();
             break;
         case Audio:
@@ -723,6 +756,7 @@ struct DocumentReader final : Visitor {
         auto& f = frames[depth];
         f = {};
         f.links = parent.links;
+        f.condensed = parent.condensed;
         f.table = parent.table;
         f.ancestors = parent.ancestors | parent.flags;
         ++parent.children;
@@ -736,11 +770,17 @@ struct DocumentReader final : Visitor {
                 err("OPF-030", "Missing package identifier.", pos());
             }
             if ((media == xhtml && !n.is(ns_html, "html")) || (media == svg && !n.is(ns_svg, "svg")) ||
-                (media == smil && !n.is(ns_smil, "smil")) || (media == ncx && !n.is(ns_ncx, "ncx")))
+                (media == smil && !n.is(ns_smil, "smil")) || (media == ncx && !n.is(ns_ncx, "ncx"))) {
+                wrong_root = true;
                 syntax("Wrong root element or namespace for " + quote(media) + ".");
+            }
         }
         if (n.uri == ns_html) {
-            if (doc.dictionary && n.local == "dfn") {
+            if (doc.dictionary && n.local == "aside" && has(a.get("type", ns_epub), "condensed-entry")) {
+                f.condensed = true;
+                if (!a.contains("hidden")) syntax("A condensed dictionary entry must be hidden.");
+            }
+            if (doc.dictionary && n.local == "dfn" && !f.condensed) {
                 for (size_t k = depth - 1; k > 0; --k)
                     if (frames[k].dictionary_entry) {
                         frames[k].label = true;
@@ -748,7 +788,7 @@ struct DocumentReader final : Visitor {
                     }
             }
             html_element(n, a, parent, f);
-            if (n.local == "article" && doc.dictionary) f.dictionary_entry = true;
+            if (n.local == "article" && parent.dictionary) parent.has_entry = f.dictionary_entry = true;
             return;
         }
         attributes(a, f);
@@ -791,7 +831,7 @@ struct DocumentReader final : Visitor {
                 required(a, "value");
             else if (n.local != "search-key-map")
                 syntax("Unexpected search key map element.");
-        } else if (n.uri.empty() && content_type(media))
+        } else if (n.uri.empty() && content_type(media) && depth > 1)
             syntax("Element without an XML namespace.");
         else
             f.tag = Foreign;
@@ -815,7 +855,9 @@ struct DocumentReader final : Visitor {
         bool block_only = t == Html || t == Head || t == Ol || t == Ul || t == Tr || t == Table ||
                           t == Rows || (frame.flags & rules::Empty) ||
                           (!v3 && (t == Body || t == Blockquote));
-        if (!block_only && !navigation && t != Text && t != Title && t != Object) return;
+        if (!block_only && !navigation && frame.links != Role::region && t != Text && t != Title &&
+            t != Object)
+            return;
         if (!has_text(s)) return;
         frame.text = true;
         if (block_only) syntax("Text is not permitted directly in this element.");
@@ -840,7 +882,16 @@ struct DocumentReader final : Visitor {
             syntax("Expected " + std::to_string(f.operands) + " child elements in this MathML expression.");
         if (media == smil && (f.tag == Body || f.tag == Seq) && !f.children)
             syntax("Expected a sequence or parallel group in the media overlay.");
-        if (navigation && f.links != Role::link) {
+        if (data_navigation && f.links == Role::region) {
+            if (f.tag == Nav && (!f.list || f.children != 1))
+                syntax("Region navigation needs exactly one ordered list and no other children.");
+            if (f.tag == Ol && !f.children) syntax("Empty region list.");
+            if (f.tag == Li && !f.label) syntax("Start a region item with a link or a pair of links.");
+            if (f.tag == Span && parent.tag == Li && f.children != 2)
+                syntax("A paired region needs exactly two links.");
+            if (f.tag == A && f.text)
+                warn("RSC-017", "Avoid text labels in region navigation links.", pos());
+        } else if (navigation && f.links != Role::link && f.links != Role::region) {
             if (f.tag == Nav && !f.list) syntax("Missing navigation list.");
             if (f.tag == Ol && !f.children) syntax("Empty navigation list.");
             if (f.tag == Li && (!f.label || (f.fallback && !f.list))) syntax("Incomplete navigation item.");
@@ -859,12 +910,15 @@ struct DocumentReader final : Visitor {
         if (f.tag == Title && v3 && !f.text) syntax("An XHTML title cannot be empty.");
         if (f.tag == Object && f.reference != missing && (f.fallback || f.text))
             doc.refs[f.reference].fallback = true;
+        if (f.dictionary && !f.has_entry) syntax("A dictionary needs an article child.");
         if (f.dictionary_entry && !f.label) syntax("Dictionary articles require a definition term.");
         if (f.tag == Par && !f.label) syntax("Missing text reference in SMIL par.");
-        if (f.text && navigation) parent.text = true;
+        if (f.text && (navigation || f.links == Role::region)) parent.text = true;
     }
 
     void finish() override {
+        // Don't ask for a title, body, or navigation on an unrelated root.
+        if (wrong_root) return;
         if (audit) audit->finish(navigation, doc.landmarks);
         for (const auto& [target, where, table] : header_targets) {
             auto it = table_headers.find(target);
@@ -898,6 +952,6 @@ struct DocumentReader final : Visitor {
 void read_content(Archive& arc, Xml& xml, const Item& item, bool v3, Summary& doc,
                   std::optional<View> loaded) {
     DocumentReader visitor(item, v3, doc);
-    doc.parsed = xml.parse(arc, *item.entry, visitor, loaded);
+    doc.parsed = xml.parse(arc, *item.entry, visitor, loaded) && !visitor.wrong_root;
 }
 } // namespace lint
