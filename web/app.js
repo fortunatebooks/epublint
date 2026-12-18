@@ -73,7 +73,7 @@ function cards(messages) {
         // the same diagnostic ID can describe unrelated problems.
         const key = item.targetPath && (item.ID === "RSC-007" || item.ID === "RSC-012")
             ? JSON.stringify([item.severity, item.ID, item.targetPath, item.targetId])
-            : Symbol();
+            : item.ID === "A11Y-005" ? item.ID : Symbol();
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(item);
     }
@@ -84,10 +84,11 @@ function finding(items) {
     const item = items[0];
     const row = document.createElement("li");
     const warning = item.severity === "WARNING";
-    const label = warning ? "Warning" : item.severity === "FATAL" ? "Fatal error" : "Error";
-    row.dataset.type = warning ? "warnings" : "errors";
+    const review = item.severity === "REVIEW";
+    const label = review ? "Review" : warning ? "Warning" : item.severity === "FATAL" ? "Fatal error" : "Error";
+    row.dataset.type = review ? "review" : warning ? "warnings" : "errors";
     row.dataset.count = items.length;
-    row.append(text("span", label, warning ? "badge warning" : "badge"), text("code", item.ID),
+    row.append(text("span", label, review ? "badge review" : warning ? "badge warning" : "badge"), text("code", item.ID),
                text("h3", item.message));
     if (item.suggestion && items.every(other => other.suggestion === item.suggestion)) {
         const tip = text("p", item.targetId ? "Possible ID  " : "Possible archive path  ", "suggestion");
@@ -124,7 +125,7 @@ function finding(items) {
 
 function present(file, result) {
     report = result;
-    const { nFatal, nError, nWarning, messagesTruncated } = report.checker;
+    const { nFatal, nError, nWarning, nReview = 0, accessibility, messagesTruncated } = report.checker;
     const errors = nFatal + nError;
     id("filename").textContent = display(file.name);
     id("errors").textContent = errors;
@@ -132,12 +133,19 @@ function present(file, result) {
     id("errors-label").textContent = errors === 1 ? "Error" : "Errors";
     id("warnings-label").textContent = nWarning === 1 ? "Warning" : "Warnings";
     id("summary").className = "summary" + (errors ? " error" : nWarning ? " warn" : "");
-    id("outcome").textContent = nFatal ? "Check incomplete" : errors ? "Needs attention" :
-        nWarning ? "Review warnings" : "No issues found";
+    id("outcome").textContent = nFatal ? "Check incomplete" : errors ? "Invalid" :
+        nWarning ? "Valid with warnings" : "Valid";
     id("details").textContent = nFatal ? "A fatal error stopped the check. Fix it and try again." :
         errors === 1 ? "Fix the error below, then check a new export." :
         errors ? "Fix the errors below, then check a new export." :
-        nWarning ? "No errors found. Review the warnings below." : "Your file passed all implemented checks.";
+        nWarning ? "No errors found. Review the warnings below." :
+        nReview ? "No errors found. Consider the questions below." : "Your file passed all implemented checks.";
+    id("review-filter").hidden = !accessibility;
+    id("audit-note").hidden = !accessibility;
+    id("audit-note").textContent = accessibility
+        ? "Accessibility checks selected · " + nReview + (nReview === 1 ? " question" : " questions") +
+          " for review. Check contrast, reading order and descriptions by hand."
+        : "";
     id("findings").hidden = !report.messages.length;
     id("truncated").hidden = !messagesTruncated;
     id("search").value = "";
@@ -168,7 +176,7 @@ function check(files) {
             present(file, data);
         };
         current.onerror = current.onmessageerror = () => { if (worker === current) fail(); };
-        const flags = id("excerpts").checked ? 1 : 0;
+        const flags = (id("excerpts").checked ? 1 : 0) | (id("accessibility").checked ? 2 : 0);
         id("excerpts").checked = false;
         // Transfer the bytes once. Passing a File to a worker under file:
         // can fail when the document and worker have opaque origins.

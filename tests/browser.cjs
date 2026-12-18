@@ -37,10 +37,10 @@ async function exercise() {
             const download = await waiting;
             return JSON.parse(fs.readFileSync(await download.path(), "utf8"));
         };
-        const compare = async (bytes, name) => {
+        const compare = async (bytes, name, options = []) => {
             const file = path.join(temp, "test.epub");
             fs.writeFileSync(file, bytes);
-            const native = spawnSync(cli, ["--json", "-", "--", file]);
+            const native = spawnSync(cli, [...options, "--json", "-", "--", file]);
             assert.ok([0, 1].includes(native.status));
             await page.waitForSelector("#results");
             assert.equal(await page.textContent("#filename"), name);
@@ -107,10 +107,29 @@ async function exercise() {
         const untrusted = 'test <img src=x> 文本.EPUB';
         await page.setInputFiles("#file", { name: untrusted, mimeType, buffer: valid });
         await compare(valid, untrusted);
-        assert.equal(await page.textContent("#outcome"), "No issues found");
+        assert.equal(await page.textContent("#outcome"), "Valid");
         assert.equal(await page.locator("#filename img").count(), 0);
         assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+        assert.ok(!await page.isVisible("#audit-note"));
         await screenshot("mobile-result");
+        await page.click("#reset");
+        await page.check("#accessibility");
+        await page.check("#excerpts");
+        await page.setInputFiles("#file", { name: "audit.epub", mimeType, buffer: valid });
+        await compare(valid, "audit.epub", ["--accessibility"]);
+        assert.equal(await page.textContent("#outcome"), "Invalid");
+        assert.equal(await page.locator("#issues li").filter({ hasText: "A11Y-005" }).count(), 1);
+        assert.equal(await page.locator("#issues li").filter({ hasText: "A11Y-005" }).locator(".location").count(), 2);
+        assert.match(await page.textContent("#audit-note"), /1 question for review/);
+        assert.ok(await page.isVisible(".excerpt"));
+        await page.click("#review-filter");
+        assert.equal(await page.locator("#issues li:visible").count(), 1);
+        assert.match(await page.textContent("#issues li:visible"), /A11Y-018/);
+        assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+        await screenshot("audit");
+        await page.click("#reset");
+        assert.ok(!await page.isChecked("#excerpts"));
+        await page.uncheck("#accessibility");
         await page.evaluate(() => {
             const transfer = new DataTransfer();
             transfer.items.add(new File(["PK"], "truncated.epub"));
@@ -124,7 +143,7 @@ async function exercise() {
         });
         assert.ok(await page.isVisible("#start"));
         assert.deepEqual(bad, []);
-        console.log(engine, "offline browser passed. 4 matching reports, no network requests or page errors.");
+        console.log(engine, "offline browser passed. 5 matching reports, no network requests or page errors.");
     } finally {
         await browser.close();
         fs.rmSync(temp, { recursive: true, force: true });

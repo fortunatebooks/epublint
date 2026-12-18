@@ -114,7 +114,7 @@ bool utf8(View s);
 void normalize_path(std::string& s);
 std::string clean_utf8(View s);
 
-enum class Severity : unsigned char { fatal, error, warning };
+enum class Severity : unsigned char { fatal, error, warning, review };
 const char* name(Severity s);
 
 struct Pos {
@@ -149,12 +149,14 @@ struct Stop {
 
 struct Log {
     std::vector<Issue> issues;
-    std::array<u64, 3> totals{};
-    bool truncated = false;
+    std::array<u64, 4> totals{};
+    bool truncated = false, accessibility = false;
     Issue* add(Severity s, const char* code, View path, Pos pos, View message);
     void take_issues(Log& other);
 
   private:
+    // Scan past each occupied slot at most once for each incoming severity.
+    std::array<size_t, 3> before{max_issues, max_issues, max_issues};
     Issue* sample(Severity severity);
 };
 
@@ -168,6 +170,10 @@ struct Context {
 
     void warn(const char* code, View message, Pos pos = {}) const {
         log.add(Severity::warning, code, path, pos, message);
+    }
+
+    void review(const char* code, View message, Pos pos = {}) const {
+        log.add(Severity::review, code, path, pos, message);
     }
 
     void fatal(const char* code, View message, Pos pos = {}) const {

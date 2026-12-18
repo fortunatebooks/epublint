@@ -26,13 +26,11 @@ If 80 chapters point to the same missing stylesheet, the author probably has one
 
 We suggest a path or ID when there's a clear match. You can turn on source excerpts for one book at a time in the browser. Saved browser reports always leave those lines out. See the [integration guide](embedding.md#help-for-an-editor) for CLI and library options.
 
-## 0.4 — Accessibility checks
+## 0.4 — Accessibility checks · Released
 
-Start with an optional audit that can run during editing. Reuse the document structure we already read to check image alternatives, document language, headings, landmarks, table headers, ARIA references and accessibility metadata.
+[Version 0.4.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.4.0) adds optional accessibility checks. The report asks for a human decision when the markup alone can't answer a question. For example, an empty image alternative can be exactly right for a decorative border.
 
-A missing image description is different from a poor one. The report should distinguish rule violations, warnings and questions for a human reviewer. An automated pass can't establish that a book is accessible.
-
-Compare the results with [Ace by DAISY](https://daisy.github.io/ace/) on the same public books. Publish which checks overlap, where the tools disagree and which checks need a rendering engine. Measure elapsed time and memory alongside coverage. Contrast and visibility are good examples of why we'd want to evaluate a separate rendered pass.
+The [comparison with Ace by DAISY](accessibility.md) includes a useful counterexample. Ace spotted pale text on a white background. Our static check had no way to see the contrast. Keep a rendered pass and a human review in the process.
 
 ## 0.5 — Check a book while it's being edited
 

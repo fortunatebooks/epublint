@@ -68,7 +68,7 @@ shape, with illustrative message text and positions.
 {
   "checker": {
     "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.3.0",
+    "checkerVersion": "EPUBLint 0.4.0",
     "nFatal": 0,
     "nError": 1,
     "nWarning": 0
@@ -88,6 +88,20 @@ when details hit the sample limit. A location can have just a path, and
 contain untrusted book text. Compare IDs and severities, since English messages
 can change. Report consumers that use this subset of EPUBCheck JSON can keep
 their parser. Label the checker using `checkerVersion`.
+
+### Optional accessibility checks
+
+Pass `EPUBLINT_ACCESSIBILITY` to either C function ending in `_ex`.
+You can combine it with `EPUBLINT_EXCERPTS` using bitwise OR.
+The Rust wrapper exposes `Options` through `Session::file_with` and
+`Session::bytes_with`. The wrapper in this release needs the 0.4 library.
+
+In this mode, `checker.accessibility` is true. Additional errors and
+warnings count toward the usual totals. Errors affect the exit status.
+`checker.nReview` counts `REVIEW` findings, which have no effect on the
+exit status. The [audit guide](accessibility.md) explains the `A11Y-`
+codes. Treat `accessibility` as a request flag. It can also appear on a
+failed check that stopped before reaching the content.
 
 ### Help for an editor
 

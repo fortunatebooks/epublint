@@ -24,6 +24,7 @@ constexpr auto usage = R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
   --jobs N       Validate up to N books concurrently (default 1, maximum 64).
   --incremental  Reuse summaries across successive versions of one book.
   --excerpts     Include short source lines (may expose book text in JSON).
+  --accessibility  Also check accessibility markup and list questions for review.
   --stats        Print time and reused resource count to standard error.
   --version      Print the version.
   --help         Show this help.
@@ -105,6 +106,8 @@ int parse(const Strings& args, Options& o) {
             o.quiet = true;
         else if (a == "--excerpts")
             o.flags |= EPUBLINT_EXCERPTS;
+        else if (a == "--accessibility")
+            o.flags |= EPUBLINT_ACCESSIBILITY;
         else if (a == "--stats")
             o.stats = true;
         else if (a == "--incremental")
@@ -186,6 +189,8 @@ int execute(const Strings& args) {
                                : result == 1 ? "invalid"
                                              : "failed")
                            << '\n';
+                    if (opts.flags & EPUBLINT_ACCESSIBILITY)
+                        stream << "  Includes static accessibility checks. Human review is still needed.\n";
                     epublint_finding f{};
                     for (size_t j = 0; epublint_get(report.get(), j, &f); ++j) {
                         stream << "  " << f.severity << ' ' << f.code;

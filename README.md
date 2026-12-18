@@ -121,6 +121,18 @@ Treat a fatal finding as an incomplete check. `--json -` reserves standard
 output for UTF-8 JSON. The [report contract](docs/embedding.md) describes
 the fields, the sample limit and error handling.
 
+### Check accessibility during editing
+
+Select **Include accessibility checks** in the browser or run
+`epublint --accessibility draft.epub`. This adds checks for image
+alternatives, language, headings, landmarks, tables, ARIA and metadata.
+**Review** cards ask a person to judge things like whether an image
+description conveys the right information. They don't affect the exit code.
+
+See the [comparison with Ace by DAISY](docs/accessibility.md#comparison-with-ace)
+for the checks that overlap, the differences and the time and memory
+measurements on 26 public and generated books.
+
 ### Check a collection
 
 ```sh

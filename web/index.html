@@ -65,6 +65,7 @@
         <button class="primary" id="choose"><svg aria-hidden="true"><use href="#upload"/></svg>Choose an EPUB</button>
       </div>
       <div class="options">
+        <label><input type="checkbox" autocomplete="off" id="accessibility"> Include accessibility checks</label>
         <label><input type="checkbox" autocomplete="off" id="excerpts"> Show source excerpts on this device</label>
       </div>
       <p class="privacy"><svg aria-hidden="true"><use href="#lock"/></svg>Works offline. Your book stays on this device.</p>
@@ -92,12 +93,14 @@
           <div><strong id="warnings"></strong><span id="warnings-label">Warnings</span></div>
         </div>
       </div>
+      <p class="audit" id="audit-note" hidden></p>
       <div id="findings">
         <div class="filters">
           <div role="group" aria-label="Filter issues by severity">
             <button data-filter="all" aria-pressed="true">All</button>
             <button data-filter="errors" aria-pressed="false">Errors</button>
             <button data-filter="warnings" aria-pressed="false">Warnings</button>
+            <button data-filter="review" id="review-filter" aria-pressed="false" hidden>Review</button>
           </div>
           <input type="search" id="search" aria-label="Search findings" placeholder="Search findings">
         </div>
@@ -105,7 +108,7 @@
         <p id="no-matches" hidden>No matching findings. Try another filter.</p>
         <ol id="issues"></ol>
       </div>
-      <p class="coverage">EPUBLint checks a subset of EPUB rules. Use EPUBCheck for a final conformance check.</p>
+      <p class="coverage">The verdict covers the rules you ran. Use EPUBCheck for a final conformance check.</p>
     </section>
     <div id="live" role="status" class="sr-only"></div>
   </main>
@@ -122,6 +125,8 @@
     <p>An error indicates a failed check. A fatal error means checking stopped early. Warnings flag things worth reviewing. Locations refer to files inside your EPUB. Line and column numbers start at 1.</p>
     <p>Repeated broken links share a card. Expand the locations to see each one. Suggestions show names inside the archive. Check relative paths before changing a link.</p>
     <p>Source excerpts are optional and excluded from saved JSON. Reports can still contain internal filenames, IDs and values from your book. Check before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
+    <h3>Accessibility</h3>
+    <p>Turn this on before choosing your book. Accessibility errors and warnings appear alongside the usual results. Review cards ask questions that need a person, like whether an image description is helpful. Check contrast, reading order and assistive technology support separately.</p>
     <h3>Need more?</h3>
     <p>This early release covers a subset of the EPUB rules. Use EPUBCheck for final conformance. For larger books or batch checks, get the native version from <a href="https://github.com/fortunatebooks/epublint/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
   </dialog>

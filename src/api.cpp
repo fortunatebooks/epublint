@@ -13,9 +13,10 @@ template <class F> epublint_report* run(epublint_session* session, uint32_t flag
     try {
         auto result = std::make_unique<epublint_report>();
         try {
-            if (flags & ~uint32_t(EPUBLINT_EXCERPTS))
+            if (flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY))
                 throw lint::Stop{"LINT-002", "Unsupported validation flags."};
             result->excerpts = (flags & EPUBLINT_EXCERPTS) != 0;
+            result->accessibility = (flags & EPUBLINT_ACCESSIBILITY) != 0;
             auto source = make_input();
             lint::validate(source, *result, session ? &session->cache : nullptr);
         } catch (const lint::Stop& e) {

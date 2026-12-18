@@ -39,8 +39,10 @@ EPUBLINT_API epublint_report* epublint_validate_bytes(epublint_session* session,
                                                       size_t size);
 
 /* Extra options are per call. Zero gives the original behavior. Unknown bits
-   are a tool failure. EXCERPTS can include publication text in JSON. */
-enum { EPUBLINT_EXCERPTS = 1u };
+   are a tool failure. EXCERPTS can include publication text in JSON.
+   ACCESSIBILITY adds static checks. Their errors affect the result. REVIEW
+   findings are questions for a person and never change the exit status. */
+enum { EPUBLINT_EXCERPTS = 1u, EPUBLINT_ACCESSIBILITY = 2u };
 
 EPUBLINT_API epublint_report* epublint_validate_file_ex(epublint_session* session, const char* path,
                                                         uint32_t flags);

@@ -155,9 +155,10 @@ struct Publication {
             auto it = previous->resources.find(item.path);
             if (it != previous->resources.end()) {
                 auto& old = it->second;
-                if (old.summary && old.v3 == v3 && old.nav == nav && old.type == item.type &&
-                    old.method == e.method && old.size == e.size && old.crc == e.crc &&
-                    old.packed == *packed) {
+                if (old.summary &&
+                    old.summary->accessibility == (report.accessibility && content_type(item.type)) &&
+                    old.v3 == v3 && old.nav == nav && old.type == item.type && old.method == e.method &&
+                    old.size == e.size && old.crc == e.crc && old.packed == *packed) {
                     auto result = old.summary;
                     ++report.cache_hits;
                     retain(item, std::move(old));
@@ -167,6 +168,7 @@ struct Publication {
         }
         auto doc = std::make_shared<Summary>();
         doc->v3 = v3;
+        doc->accessibility = report.accessibility && content_type(item.type);
         analyze(item, v3, *doc, packed, prefix);
         if (!doc->issues.empty())
             report.take_issues(*doc);

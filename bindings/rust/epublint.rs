@@ -12,8 +12,17 @@ unsafe extern "C" {
     fn epublint_session_new() -> *mut c_void;
     fn epublint_session_reset(session: *mut c_void);
     fn epublint_session_free(session: *mut c_void);
-    fn epublint_validate_file(session: *mut c_void, path: *const c_char) -> *mut c_void;
-    fn epublint_validate_bytes(session: *mut c_void, data: *const u8, size: usize) -> *mut c_void;
+    fn epublint_validate_file_ex(
+        session: *mut c_void,
+        path: *const c_char,
+        flags: u32,
+    ) -> *mut c_void;
+    fn epublint_validate_bytes_ex(
+        session: *mut c_void,
+        data: *const u8,
+        size: usize,
+        flags: u32,
+    ) -> *mut c_void;
     fn epublint_cache_hits(report: *const c_void) -> u32;
     fn epublint_status(report: *const c_void) -> c_int;
     fn epublint_json(report: *mut c_void) -> *const c_char;
@@ -23,6 +32,19 @@ unsafe extern "C" {
 // Neither type implements Send or Sync. Keep a Session on one validation worker.
 pub struct Session(NonNull<c_void>);
 pub struct Report(NonNull<c_void>);
+
+/// Optional per-call checks. Source excerpts can include unpublished text.
+#[derive(Default, Debug, Copy, Clone)]
+pub struct Options {
+    pub excerpts: bool,
+    pub accessibility: bool,
+}
+
+impl Options {
+    fn flags(self) -> u32 {
+        u32::from(self.excerpts) | (u32::from(self.accessibility) << 1)
+    }
+}
 
 impl Session {
     pub fn new() -> Result<Self, &'static str> {
@@ -41,14 +63,25 @@ impl Session {
 
     /// Read a UTF-8 path synchronously.
     pub fn file(&mut self, path: &str) -> Result<Report, &'static str> {
+        self.file_with(path, Options::default())
+    }
+
+    pub fn file_with(&mut self, path: &str, options: Options) -> Result<Report, &'static str> {
         let path = CString::new(path).map_err(|_| "path contains NUL")?;
-        let raw = unsafe { epublint_validate_file(self.0.as_ptr(), path.as_ptr()) };
+        let raw =
+            unsafe { epublint_validate_file_ex(self.0.as_ptr(), path.as_ptr(), options.flags()) };
         NonNull::new(raw).map(Report).ok_or("validation failed")
     }
 
     /// Validate an already serialized EPUB. No temporary file is required.
     pub fn bytes(&mut self, book: &[u8]) -> Result<Report, &'static str> {
-        let raw = unsafe { epublint_validate_bytes(self.0.as_ptr(), book.as_ptr(), book.len()) };
+        self.bytes_with(book, Options::default())
+    }
+
+    pub fn bytes_with(&mut self, book: &[u8], options: Options) -> Result<Report, &'static str> {
+        let raw = unsafe {
+            epublint_validate_bytes_ex(self.0.as_ptr(), book.as_ptr(), book.len(), options.flags())
+        };
         NonNull::new(raw).map(Report).ok_or("validation failed")
     }
 }

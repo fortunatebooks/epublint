@@ -16,6 +16,7 @@ may have only a partial picture of a document.
 
 | Signal | Interpretation |
 | --- | --- |
+| Review | A question for the person checking the book. Appears only in an [accessibility audit](accessibility.md). |
 | Warning | The validator found a potential problem. Warnings alone allow a successful exit. |
 | Error | A rule failed. The validator can often continue checking the rest of the publication. |
 | Fatal | A resource or the book could not be checked completely. A fatal finding counts as a rejection. |
@@ -37,7 +38,7 @@ specific problem.
 | Container | [container.cpp](../src/container.cpp) | Rootfiles, selected rendition metadata, mapping, signatures and encryption markup. No cryptographic signature verification or content decryption. |
 | Package | [package.cpp](../src/package.cpp), [metadata.cpp](../src/metadata.cpp) | Metadata, identifiers, dates, languages, refinements, manifest, fallback chains, spine references, rendition overrides, media durations and selected collection and profile rules. Coverage of extension vocabularies and profiles is partial. |
 | XML | [xml.cpp](../src/xml.cpp) | Expat reports well-formedness and namespace errors. The validator checks encoding and selected document types and limits entity handling. It does not fetch external DTDs. |
-| XHTML | [rules.hpp](../src/rules.hpp), [attributes.hpp](../src/attributes.hpp), [content.cpp](../src/content.cpp) | Element placement, versioned attribute applicability, ordered list values, definition groups, duplicate IDs, links, picture source order, table sections, navigation and selected ARIA rules. No full HTML schema, browser interpretation or accessibility audit. |
+| XHTML | [rules.hpp](../src/rules.hpp), [attributes.hpp](../src/attributes.hpp), [content.cpp](../src/content.cpp) | Element placement, versioned attribute applicability, ordered list values, definition groups, duplicate IDs, links, picture source order, table sections, navigation and selected ARIA rules. Optional [static accessibility checks](accessibility.md). No full HTML schema or browser interpretation. |
 | SVG, MathML, NCX and SMIL | [content.cpp](../src/content.cpp) | Selected roots, namespaces, properties, MathML operand counts, references, labels, overlay timing and structure. No complete grammar for these languages. |
 | CSS | [css.cpp](../src/css.cpp) | Token boundaries, comments, escapes, delimiters, property name syntax and selected rule and declaration structure, imports and URL references. No full property or value grammar, cascade or layout engine. |
 | Media | [publication.cpp](../src/publication.cpp) | Selected signatures and manifest types. ZIP integrity is checked separately. A matching signature cannot establish that every frame, glyph or pixel will decode. |

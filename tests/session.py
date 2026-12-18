@@ -63,6 +63,22 @@ class SessionTest(unittest.TestCase):
             finally:
                 report_free(report)
 
+    def test_audit_cache_and_flag_changes(self):
+        from a11y_samples import sample
+        for book_data in (sample(), sample('<img src="../dot.png"/>'), book()):
+            data = pack(book_data)
+            for flags in (0, 2, 3, 0, 3, 2, 1):
+                reports = []
+                for session in (self.session, None):
+                    result = check_ex(session, data, len(data), flags)
+                    try:
+                        self.assertTrue(result)
+                        reports.append((status(result), report_json(result)))
+                    finally:
+                        report_free(result)
+                self.assertEqual(*reports)
+                self.assertEqual(bool(flags & 2), "accessibility" in json.loads(reports[0][1])["checker"])
+
     def test_changes_and_removals(self):
         original = book()
         self.validate(original, 0, 0)

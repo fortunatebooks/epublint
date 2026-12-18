@@ -64,6 +64,8 @@ const char* name(Severity s) {
         return "ERROR";
     case Severity::warning:
         return "WARNING";
+    case Severity::review:
+        return "REVIEW";
     }
     return "ERROR";
 }
@@ -74,10 +76,13 @@ Issue* Log::sample(Severity s) {
     // The detail cap must not short-circuit later validation or hide the first
     // example of a more severe finding. Counts include every observation.
     truncated = true;
-    if (s == Severity::warning || totals[size_t(s)] > 1) return nullptr;
-    auto slot =
-        std::find_if(issues.rbegin(), issues.rend(), [&](const Issue& i) { return i.severity > s; });
-    return slot != issues.rend() ? &*slot : nullptr;
+    if (s == Severity::review) return nullptr;
+    auto& cursor = before[size_t(s)];
+    while (cursor) {
+        auto& slot = issues[--cursor];
+        if (slot.severity > s) return &slot;
+    }
+    return nullptr;
 }
 
 Issue* Log::add(Severity s, const char* code, View path, Pos pos, View message) {
@@ -114,6 +119,7 @@ const char* Report::json() {
     out += R"({"checker":{"checkerName":"EPUBLint","checkerVersion":"EPUBLint )" EPUBLINT_VERSION;
     out += R"(","nFatal":)" + std::to_string(counts[0]) + R"(,"nError":)" + std::to_string(counts[1]) +
            R"(,"nWarning":)" + std::to_string(counts[2]);
+    if (accessibility) out += R"(,"accessibility":true,"nReview":)" + std::to_string(counts[3]);
     if (truncated) out += R"(,"messagesTruncated":true)";
     out += R"(},"messages":[)";
     bool first = true;

@@ -1,4 +1,5 @@
 #include "book.hpp"
+#include "accessibility.hpp"
 #include "metadata.hpp"
 #include "semantics.hpp"
 
@@ -31,6 +32,7 @@ struct PackageReader final : Visitor {
     Budget& budget;
     Set ids, prefixes, durations;
     Map<std::string> refinements;
+    AccessMetadata access;
     Metadata facts;
     std::vector<std::pair<std::string, Pos>> fallback_styles;
     std::vector<std::pair<std::string, Pos>> refined;
@@ -77,6 +79,7 @@ struct PackageReader final : Visitor {
                 err("OPF-007c", "Do not bind a prefix to the Dublin Core elements namespace.", pos());
             else if (!uri.empty())
                 prefixes.emplace(key);
+            if (log.accessibility) access.bind(key, uri);
             s.remove_prefix(uri.size());
             while (!s.empty() && space(s[0])) s.remove_prefix(1);
         }
@@ -106,6 +109,9 @@ struct PackageReader final : Visitor {
         }
         unique = trim(a.get("unique-identifier"));
         if (unique.empty()) err("OPF-048", "The package needs a unique-identifier.", pos());
+        if (log.accessibility && v3 && !unknown_version && trim(a.get("lang", ns_xml)).empty())
+            warn("A11Y-020", "Consider declaring the language of the metadata with xml:lang on package.",
+                 pos());
         if (v3) prefixes_in(a.get("prefix"));
         if (!a.get("lang", ns_xml).empty() && !language(a.get("lang", ns_xml)))
             err("OPF-092", "Invalid language tag on package.", pos());
@@ -121,6 +127,7 @@ struct PackageReader final : Visitor {
             return;
         }
         if (section == "metadata") {
+            if (log.accessibility) access.at = pos();
             if (++metadata != 1 || phase) syntax("Metadata must appear once, before the manifest.");
             if (v3 && *a.data) syntax("The metadata element does not take attributes.");
             phase = 1;
@@ -230,6 +237,7 @@ struct PackageReader final : Visitor {
         } else {
             unprefixed(a, "meta", "id", "name", "content", "scheme");
             required(a, "name");
+            if (!v3 && log.accessibility) access.observe(a.get("name"), a.get("content"));
             if (!a.contains("content")) syntax("Expected a content attribute on meta.");
         }
     }
@@ -267,6 +275,7 @@ struct PackageReader final : Visitor {
             book.source = s;
         else if (element == "meta") {
             if (property.empty()) return;
+            if (log.accessibility && refines.empty()) access.observe(property, s);
             facts.property(*this, property, refines, s, at);
             if (property == "dcterms:modified") {
                 if (refines.empty()) ++modified;
@@ -564,6 +573,7 @@ void PackageReader::finish() {
         err("OPF-030", "unique-identifier must select a dc:identifier.");
     if (book.items.empty() || book.spine.empty()) syntax("Manifest and spine must not be empty.");
     if (v3 && modified != 1) syntax("Provide exactly one unrefined dcterms:modified timestamp.");
+    if (log.accessibility && metadata) access.finish(*this);
     facts.finish(*this);
     if (v3 && has_ncx && book.toc.empty()) syntax("Set the spine toc attribute when providing an NCX.");
     if (book.edupub && !facts.accessibility) syntax("EDUPUB requires a declared accessibility feature.");

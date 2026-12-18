@@ -1,4 +1,5 @@
 #include "book.hpp"
+#include "accessibility.hpp"
 #include "attributes.hpp"
 #include "semantics.hpp"
 
@@ -40,6 +41,7 @@ bool positive_length(View value) {
 
 struct DocumentReader final : Visitor {
     Summary& doc;
+    std::unique_ptr<Accessibility> audit;
     const bool navigation;
     std::array<Frame, 257> frames;
     u32 sequence = 0, heads = 0, bodies = 0, titles = 0, maps = 0, points = 0, styles = 0, keys = 0;
@@ -63,7 +65,9 @@ struct DocumentReader final : Visitor {
 
     DocumentReader(const Item& item, bool epub3, Summary& result)
         : Visitor({result, item.path}, item.type, epub3), doc(result),
-          navigation((item.properties & Property::Nav) != 0) {}
+          navigation((item.properties & Property::Nav) != 0) {
+        if (doc.accessibility) audit = std::make_unique<Accessibility>(*this);
+    }
 
     void id(View key) {
         if (key.empty() || std::any_of(key.begin(), key.end(), space) ||
@@ -122,6 +126,9 @@ struct DocumentReader final : Visitor {
             syntax("Unknown ARIA attribute aria-" + std::string(key.substr(0, 96)) + ".");
         } else if (rules::aria_ids.contains(key)) {
             if (trim(value).empty()) syntax("An ARIA target ID is required.");
+            if (log.accessibility && one_of(key, "activedescendant", "errormessage") &&
+                trim(value).find_first_of(" \r\n\t\f") != View::npos)
+                err("A11Y-019", "This ARIA attribute must identify just one element.", pos());
             words(value, [&](View target) {
                 doc.cost.charge(target.size());
                 local_targets.emplace_back(target, pos());
@@ -710,6 +717,7 @@ struct DocumentReader final : Visitor {
     }
 
     void open(QName n, Attrs a) override {
+        if (audit) audit->open(depth, n, a);
         ++sequence;
         auto& parent = frames[depth - 1];
         auto& f = frames[depth];
@@ -784,6 +792,7 @@ struct DocumentReader final : Visitor {
 
     void text(View s) override {
         if (!depth) return;
+        if (audit) audit->text(depth, s);
         auto& frame = frames[depth];
         if (time_depth && time_text.size() <= max_token)
             time_text.append(s.substr(0, max_token + 1 - time_text.size()));
@@ -806,6 +815,7 @@ struct DocumentReader final : Visitor {
     }
 
     void close(QName) override {
+        if (audit) audit->close(depth);
         auto& f = frames[depth];
         auto& parent = frames[depth - 1];
         if (depth == time_depth) {
@@ -848,6 +858,7 @@ struct DocumentReader final : Visitor {
     }
 
     void finish() override {
+        if (audit) audit->finish(navigation, doc.landmarks);
         for (const auto& [target, where, table] : header_targets) {
             auto it = table_headers.find(target);
             if (it == table_headers.end() || it->second != table)

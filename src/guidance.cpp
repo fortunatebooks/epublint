@@ -2,6 +2,42 @@
 
 namespace lint {
 Guidance guidance(View code) {
+    if (one_of(code, "A11Y-001", "A11Y-002", "A11Y-003", "A11Y-009"))
+        return {
+            "Describe the image's purpose in context. Use empty alt text only for decoration or redundant information.",
+            "https://www.w3.org/WAI/tutorials/images/decision-tree/"};
+    if (one_of(code, "A11Y-004", "A11Y-005"))
+        return {
+            "Declare the language of this chapter on its root element. Mark language changes within the text.",
+            "https://www.w3.org/WAI/WCAG22/Understanding/language-of-page.html"};
+    if (one_of(code, "A11Y-006", "A11Y-007", "A11Y-016"))
+        return {
+            "Check the document outline. Name each section and use heading levels to convey its place in the book.",
+            "https://www.w3.org/WAI/tutorials/page-structure/headings/"};
+    if (one_of(code, "A11Y-008", "A11Y-017"))
+        return {
+            "Identify row and column headers with th. Check that each data cell can be understood with its headers.",
+            "https://www.w3.org/WAI/tutorials/tables/"};
+    if (one_of(code, "A11Y-010", "A11Y-011", "A11Y-012", "A11Y-013", "A11Y-014"))
+        return {
+            "Use the properties that describe this publication. Verify any statements about features and hazards.",
+            "https://www.w3.org/TR/epub-a11y-11/#sec-disc-package"};
+    if (code == "A11Y-015")
+        return {"Give readers a single main landmark within a document.",
+                "https://www.w3.org/WAI/ARIA/apg/practices/landmark-regions/"};
+    if (code == "A11Y-018")
+        return {"Consider adding a landmarks nav with labelled links to key parts of the book.",
+                "https://www.w3.org/TR/epub-33/#sec-nav-landmarks"};
+    if (code == "A11Y-019")
+        return {"Use a single local ID for aria-activedescendant or aria-errormessage.",
+                "https://www.w3.org/TR/wai-aria-1.2/#valuetype_idref"};
+    if (code == "A11Y-020")
+        return {"Set xml:lang for the metadata itself. Use dc:language for the languages of the book.",
+                "https://www.w3.org/TR/epub-33/#sec-package-elem"};
+    if (code == "A11Y-021")
+        return {
+            "Use role=\"doc-toc\" alongside epub:type=\"toc\" for assistive technologies that recognize digital publishing roles.",
+            "https://www.w3.org/TR/dpub-aria-1.1/#doc-toc"};
     if (code == "RSC-007" || code == "RSC-001")
         return {
             "Check the path, including capitalization. Resolve relative links from the referring file and META-INF references from the archive root.",
