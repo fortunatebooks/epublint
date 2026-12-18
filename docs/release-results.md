@@ -59,6 +59,8 @@ python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/p
 python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/public.paths" --accessibility
 ```
 
+The 0.6 CLI measurements used the release candidate with 175 translated repair tips. The final build adds tips for 12 more diagnostic codes. This changes the executable size slightly. The validation rules are the same.
+
 ## Mac app in 0.6
 
 On the generated 100-chapter book, the direct call took **7.05 ms** and the Mac app took **7.88 ms** through layout. Both medians cover 51 checks with the file already on disk. The app dispatches validation to a background queue and presents the result on the main thread. The [test harness](mac.md#inside-the-app) skips application launch, file selection and drawing to the display.

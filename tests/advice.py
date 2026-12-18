@@ -25,7 +25,9 @@ for code, lang in [(None, b"de"), (b"RSC-012", None), (b"RSC-01", b"fr"),
 known = set()
 for path in source.iterdir():
     if path.suffix in (".hpp", ".cpp"):
-        known.update(re.findall(r'"([A-Z0-9]{3,5}-[0-9]{3}[a-z]?)"', path.read_text(encoding="utf-8")))
+        known.update(re.findall(r'"([A-Z][A-Z0-9]{2,5}[-_][0-9]{3}[a-z]?)"', path.read_text(encoding="utf-8")))
+# Some EPUBCheck codes retain a legacy underscore separator.
+assert {"RSC-012", "HTM_056", "MED_010"}.issubset(known)
 seen = set()
 for group, translations in json.loads(advice()):
     for code in group.split():
