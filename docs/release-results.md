@@ -9,6 +9,7 @@ We compare the default check, with optional audits off. An error or fatal findin
 | Version | Same verdict | Same IDs and severities | Same counts too | Only EPUBCheck rejected | Only EPUBLint rejected |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 731 | 713 | 700 | 0 | 1 |
+| 0.4.0 | 731 | 713 | 700 | 0 | 1 |
 
 ## Command line
 
@@ -17,6 +18,7 @@ Each cell gives EPUBLint first and epubveri 0.58.0 second. We used an Apple M2 w
 | Version | Median ms | p95 ms | Median peak MiB | p95 peak MiB | Median CPU ms |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 2.188 / 6.069 | 9.170 / 14.574 | 1.984 / 6.656 | 3.391 / 13.438 | 1.468 / 5.263 |
+| 0.4.0 | 2.171 / 5.989 | 9.133 / 13.431 | 1.984 / 6.672 | 3.406 / 13.391 | 1.441 / 5.215 |
 
 ## Individual books and edits
 
@@ -25,6 +27,7 @@ The first three columns count books. The executable size is for the local arm64 
 | Version | Faster | Lower peak RSS | Same verdict as epubveri | CLI bytes | Fresh ms | Reusing session ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 710 | 732 | 712 | 1082808 | 6.675 | 0.335 |
+| 0.4.0 | 710 | 732 | 712 | 1102040 | 6.607 | 0.324 |
 
 ## Reproduce a row
 

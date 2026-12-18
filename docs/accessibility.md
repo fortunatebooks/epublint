@@ -63,9 +63,9 @@ Each cell gives EPUBLint first, then Ace. The 100-chapter book uses [generated p
 
 | Inputs | Median elapsed ms | Peak RSS MiB per book, median across books |
 | --- | ---: | ---: |
-| 13 W3C publications | 2.273 / 791.230 | 2.031 / 584.344 |
-| 12 small examples | 2.155 / 740.674 | 1.984 / 503.328 |
-| One 100-chapter book | 9.454 / 3517.772 | 2.953 / 1348.609 |
+| 13 W3C publications | 2.090 / 791.230 | 2.031 / 584.344 |
+| 12 small examples | 2.089 / 740.674 | 1.984 / 503.328 |
+| One 100-chapter book | 9.296 / 3517.772 | 2.922 / 1348.609 |
 
 We ran three fresh processes per book for each tool on an Apple M2 with 8 GB RAM. We took the median for each book before summarizing across books. Elapsed time includes startup, checking, report output and exit. EPUBLint writes JSON. Ace writes its standard reports and launches a browser. This measures the cost of each workflow. It cannot predict equal-coverage performance.
 
