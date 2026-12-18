@@ -95,7 +95,8 @@ def run(cmd, report, ace, sample_rss):
         if not data["assertions"] or data["earl:result"]["earl:outcome"] not in ("pass", "fail"):
             raise ValueError("Incomplete Ace result")
     else:
-        if data["checker"]["nFatal"] or not data["checker"]["accessibility"]:
+        if (data["checker"]["nFatal"] or data["checker"].get("messagesTruncated")
+                or not data["checker"]["accessibility"]):
             raise ValueError("Incomplete EPUBLint result")
         findings = [m["ID"] for m in data["messages"]]
     peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)

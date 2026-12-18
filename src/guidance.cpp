@@ -29,8 +29,9 @@ Guidance guidance(View code) {
         return {"Consider adding a landmarks nav with labelled links to key parts of the book.",
                 "https://www.w3.org/TR/epub-33/#sec-nav-landmarks"};
     if (code == "A11Y-019")
-        return {"Use a single local ID for aria-activedescendant or aria-errormessage.",
-                "https://www.w3.org/TR/wai-aria-1.2/#valuetype_idref"};
+        return {
+            "In WAI-ARIA 1.2, use a single local ID for aria-activedescendant, aria-details or aria-errormessage.",
+            "https://www.w3.org/TR/wai-aria-1.2/#valuetype_idref"};
     if (code == "A11Y-020")
         return {"Set xml:lang for the metadata itself. Use dc:language for the languages of the book.",
                 "https://www.w3.org/TR/epub-33/#sec-package-elem"};

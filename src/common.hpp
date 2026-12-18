@@ -150,12 +150,13 @@ struct Stop {
 struct Log {
     std::vector<Issue> issues;
     std::array<u64, 4> totals{};
+    u64 accessibility_errors = 0, accessibility_warnings = 0;
     bool truncated = false, accessibility = false;
     Issue* add(Severity s, const char* code, View path, Pos pos, View message);
     void take_issues(Log& other);
 
   private:
-    // Scan past each occupied slot at most once for each incoming severity.
+    // Scan each occupied slot at most once per replaceable severity.
     std::array<size_t, 3> before{max_issues, max_issues, max_issues};
     Issue* sample(Severity severity);
 };

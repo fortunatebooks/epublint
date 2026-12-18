@@ -48,6 +48,8 @@ async function exercise() {
         };
 
         await page.goto(pathToFileURL(html).href);
+        assert.equal(await page.getAttribute("footer a", "href"), "https://bookshiftstudio.com");
+        assert.equal(await page.getAttribute("footer a", "rel"), "noreferrer");
         await screenshot("start");
         for (const [button, dialog] of [["help", "about"], ["licenses", "notices"]]) {
             await page.click("#" + button);
@@ -64,6 +66,7 @@ async function exercise() {
         }));
         await page.click("#demo");
         await compare(Buffer.from(demo[1], "base64"), "broken-link-sample.epub");
+        assert.equal(await page.textContent("#outcome"), "Invalid");
         assert.match(await page.textContent("#issues"), /RSC-012/);
         assert.match(await page.textContent("#issues .suggestion"), /start/);
         assert.equal(await page.locator("#issues .excerpt").count(), 0);
@@ -117,7 +120,8 @@ async function exercise() {
         await page.check("#excerpts");
         await page.setInputFiles("#file", { name: "audit.epub", mimeType, buffer: valid });
         await compare(valid, "audit.epub", ["--accessibility"]);
-        assert.equal(await page.textContent("#outcome"), "Invalid");
+        assert.equal(await page.textContent("#outcome"), "Accessibility errors");
+        assert.match(await page.textContent("#audit-note"), /3 errors, 6 warnings/);
         assert.equal(await page.locator("#issues li").filter({ hasText: "A11Y-005" }).count(), 1);
         assert.equal(await page.locator("#issues li").filter({ hasText: "A11Y-005" }).locator(".location").count(), 2);
         assert.match(await page.textContent("#audit-note"), /1 question for review/);

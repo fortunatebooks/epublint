@@ -86,7 +86,7 @@ Use the three integer totals for counts. `checker.messagesTruncated` is true
 when details hit the sample limit. A location can have just a path, and
 `locations` can be empty. Display paths and messages as plain text. They may
 contain untrusted book text. Compare IDs and severities, since English messages
-can change. Report consumers that use this subset of EPUBCheck JSON can keep
+can change. In default mode, consumers of this subset of EPUBCheck JSON can keep
 their parser. Label the checker using `checkerVersion`.
 
 ### Optional accessibility checks
@@ -94,12 +94,20 @@ their parser. Label the checker using `checkerVersion`.
 Pass `EPUBLINT_ACCESSIBILITY` to either C function ending in `_ex`.
 You can combine it with `EPUBLINT_EXCERPTS` using bitwise OR.
 The Rust wrapper exposes `Options` through `Session::file_with` and
-`Session::bytes_with`. The wrapper in this release needs the 0.4 library.
+`Session::bytes_with`. This wrapper links to the 0.3 or newer
+library. The accessibility flag requires 0.4. Earlier versions that support
+options return a tool failure for unknown flags.
 
 In this mode, `checker.accessibility` is true. Additional errors and
-warnings count toward the usual totals. Errors affect the exit status.
-`checker.nReview` counts `REVIEW` findings, which have no effect on the
-exit status. The [audit guide](accessibility.md) explains the `A11Y-`
+warnings count toward the usual totals. `checker.nAccessibilityError`
+and `checker.nAccessibilityWarning` give the respective subsets with
+`A11Y-` IDs. Errors affect the exit status. `checker.nReview` counts
+`REVIEW` findings, which have no effect on the exit status. Add this
+EPUBLint-specific severity to strict parsers before enabling the option.
+If the sample fills, an audit discards review questions first, then
+warnings, then errors to make room for more severe findings. A truncated
+sample can be out of order. Default checks retain the original policy,
+making room for the first error and fatal finding. The [audit guide](accessibility.md) explains the `A11Y-`
 codes. Treat `accessibility` as a request flag. It can also appear on a
 failed check that stopped before reaching the content.
 

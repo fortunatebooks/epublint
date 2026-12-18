@@ -25,6 +25,10 @@ class Audit(unittest.TestCase):
         if "--accessibility" in options:
             self.assertTrue(counts["accessibility"])
             if not counts.get("messagesTruncated"):
+                for level in ("Error", "Warning"):
+                    self.assertEqual(counts["nAccessibility" + level],
+                                     sum(m["severity"] == level.upper() and m["ID"].startswith("A11Y-")
+                                         for m in result["messages"]))
                 self.assertEqual(counts["nReview"], sum(i["severity"] == "REVIEW" for i in result["messages"]))
         return result
 
@@ -49,6 +53,7 @@ class Audit(unittest.TestCase):
         self.check(cases["metadata-language"], "A11Y-020")
         self.check(changed(sample(), NAV, ' role="doc-toc"', ''), "A11Y-021")
         self.check(cases["base"])
+        self.check(changed(sample(), NAV, 'role="doc-toc"', 'role="navigation"'), "A11Y-021")
         self.check(cases["low-contrast"])
         self.assertEqual(self.check(cases["no-alt"], "A11Y-001")["nError"], 1)
         self.assertEqual(self.check(cases["decorative"], "A11Y-003")["nReview"], 1)
@@ -83,6 +88,11 @@ class Audit(unittest.TestCase):
         for attrs in ('aria-label="Dot"', 'aria-labelledby="start"', 'title="Dot"', 'alt="Dot"'):
             self.check(sample("<h1>" + (image % attrs) + "</h1>" + (image % attrs)), "A11Y-002")
         self.check(sample(image % 'role="presentation"'), "A11Y-003")
+        self.check(sample(image % 'tabindex="0" role="presentation"'), "A11Y-001")
+        self.check(sample(image % 'id="i" aria-labelledby="i"'), "A11Y-001")
+        self.check(sample('<h1 id="h" aria-labelledby="h"></h1>'), "A11Y-007")
+        self.check(sample('<h1 id="h" aria-labelledby="h">One</h1>'))
+        self.check(sample('<h2 aria-level="0">Two</h2><h4>Four</h4>'), "RSC-005", "A11Y-006")
         self.check(sample(image % 'alt="   "'), "A11Y-001")
         self.check(sample('<p>' + (image % '') + '</p>', v3=False), "RSC-005")
         self.check(sample('<h1><span hidden="">One</span></h1>'), "A11Y-007")
@@ -93,6 +103,7 @@ class Audit(unittest.TestCase):
         self.check(sample('<div role="heading">One</div>'), "A11Y-016")
         self.check(sample('<div role="heading" aria-level="2">One</div>'))
         self.check(sample('<p id="i" aria-errormessage="start i">One</p>'), "A11Y-019")
+        self.check(sample('<p id="i" aria-details="start i">One</p>'), "A11Y-019")
         self.check(sample('<p id="i" aria-labelledby="start i">One</p>'))
         self.check(sample('<div role="main">A</div><div role="main">B</div>'), "A11Y-015")
         self.check(sample('<div role="main">A</div><div role="main" hidden="">B</div>'))
@@ -100,8 +111,27 @@ class Audit(unittest.TestCase):
         data[NAV] = data[NAV].split('<nav epub:type="landmarks"')[0] + '</body></html>'
         self.check(data, "A11Y-018")
 
+    def test_readable_content(self):
+        for blank in ("&#160;", "&#x200B;", "&#x3000;", "&#x202f;"):
+            with self.subTest(blank=blank):
+                self.check(sample(f'<img src="../dot.png" alt="{blank}"/>'), "A11Y-001")
+                self.check(sample(f'<h1>{blank}</h1>'), "A11Y-007")
+                self.check(sample(f'<table><tr><th>{blank}</th></tr></table>'), "A11Y-017")
+                for v3 in (True, False):
+                    self.check(changed(sample(v3=v3), OPF, "none", blank), "A11Y-012")
+        self.check(sample('<h1>文</h1><h2>عربي</h2>'))
+
+    def test_svg_aria(self):
+        graphic = ('<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="gone" '
+                   'aria-activedescendant="a b"><title id="a">A</title><desc id="b">B</desc></svg>')
+        data = changed(sample(graphic), OPF, 'id="ch"', 'id="ch" properties="svg"')
+        self.check(data, "A11Y-009", "A11Y-019", "RSC-005")
+        self.check(changed(changed(data, CHAPTER, '="gone"', '="a b"'), CHAPTER,
+                           'aria-activedescendant="a b"', 'aria-activedescendant="a"'), "A11Y-009")
+
     def test_tables(self):
         inner = '<table><tr><th>Label</th><td>Value</td></tr></table>'
+        self.check(sample('<table><tr><th></th><th></th></tr></table>'), "A11Y-017")
         self.check(sample(inner))
         self.check(sample(f'<table><tr><td>{inner}</td></tr></table>'), "A11Y-008")
         self.check(sample(f'<table role="presentation"><tr><td>{inner}</td></tr></table>'))
@@ -109,12 +139,24 @@ class Audit(unittest.TestCase):
         self.check(sample('<table><tr><td role="columnheader">Key</td><td>Value</td></tr></table>'))
 
     def test_review_cap_still_shows_errors(self):
-        data = sample('<table><tr>' + '<th></th>' * 1005 + '</tr></table>' + '<img src="../dot.png"/>' * 5)
+        data = sample('<table><tr><th></th></tr></table>' * 1005 + '<img src="../dot.png"/>' * 5)
         result = self.report(data, "--accessibility")
         self.assertEqual(len(result["messages"]), 1000)
         self.assertTrue(result["checker"]["messagesTruncated"])
+        self.assertEqual(result["checker"]["nAccessibilityError"], 5)
         self.assertEqual(result["checker"]["nReview"], 1005)
         self.assertEqual(sum(item["ID"] == "A11Y-001" for item in result["messages"]), 5)
+
+    def test_truncation_evicts_lowest_priority_first(self):
+        prefix = '<table><tr><th></th></tr></table>' * 999
+        for tail, expect in [
+            ('<h1></h1><img src="../dot.png"/>', ["WARNING", "ERROR"]),
+            ('<img src="../dot.png"/></broken>', ["ERROR", "FATAL"]),
+        ]:
+            result = self.report(sample(prefix + tail), "--accessibility")
+            self.assertEqual(result["checker"]["nReview"], 999)
+            self.assertCountEqual([m["severity"] for m in result["messages"] if m["severity"] != "REVIEW"],
+                                  expect)
 
 
 if __name__ == "__main__":

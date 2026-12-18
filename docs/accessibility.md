@@ -21,10 +21,10 @@ The ordinary checks still run. **Errors** affect the exit status. **Warnings** f
 | A11Y-009 | Is an equivalent description available for meaningful SVG graphics? |
 | A11Y-010 to 014 | Are the three required and two recommended discoverability properties present? |
 | A11Y-015, 018 and 021 | Are there multiple main landmarks? Would a landmarks section help? Does the table of contents have a digital publishing role? |
-| A11Y-019 | Does an ARIA attribute that takes one ID instead list several? Ordinary checks already report unresolved local references as RSC-005. |
+| A11Y-019 | Do aria-activedescendant, aria-details or aria-errormessage list several IDs under [WAI-ARIA 1.2](https://www.w3.org/TR/wai-aria-1.2/)? Ordinary XHTML checks already report unresolved local references as RSC-005. The audit also checks ID references on SVG elements. |
 | A11Y-020 | Is the language of the package metadata specified in EPUB 3? It can differ from the language of the publication. |
 
-We look at the package and the same stream of XML events as the ordinary checks. An audit keeps a small stack while reading each document. It never builds a page layout or stores paragraphs. The check for an image alternative considers markup such as `alt`, ARIA labels and titles. An [empty alt attribute](https://www.w3.org/WAI/WCAG22/Techniques/html/H67) asks a different question from an absent attribute. We skip markup hidden by an ancestor's `hidden` or `aria-hidden="true"` when checking exposed content. CSS can change what a reader actually sees.
+We look at the package and the same stream of XML events as the ordinary checks. An audit keeps a small stack while reading each document. It never builds a page layout or stores paragraphs. The check for an image alternative considers markup such as `alt`, ARIA labels and titles. We check the existence of referenced IDs but do not compute the full accessible name. For example, an existing label element might have no useful text. An [empty alt attribute](https://www.w3.org/WAI/WCAG22/Techniques/html/H67) asks a different question from an absent attribute. We skip markup hidden by an ancestor's `hidden` or `aria-hidden="true"` when checking exposed content. CSS can change what a reader actually sees.
 
 For [EPUB Accessibility 1.1 discoverability](https://www.w3.org/TR/epub-a11y-11/#sec-disc-package), we check for non-empty `schema:accessMode`, `schema:accessibilityFeature` and `schema:accessibilityHazard` values. We recommend `schema:accessibilitySummary` and `schema:accessModeSufficient`. We read EPUB 3 package properties and EPUB 2 `meta` name/content pairs. We check presence only. Never copy feature or hazard claims from another book without reviewing them.
 
@@ -36,9 +36,9 @@ Check the reading order and listen to the book with assistive technology. Verify
 
 We ran EPUBLint 0.4.0 with the audit enabled and Ace CLI 1.4.6 separately on the same 26 inputs. The [13 W3C publications](https://github.com/w3c/epub-tests/tree/a5cbe27869c1dcf5c93f28852d89f735a38e14c7/tests) are a small selection of content, layout, navigation and language tests. We chose them for their simple local resources. These are reading system tests with no expectation of passing an accessibility audit.
 
-Both tools reported all five missing metadata fields and a missing table of contents role in each of the 13 books. They flagged the same three documents without a language. EPUBLint also recommended a second language attribute in 34 documents and asked about landmarks in all 13 books. Two publications prompted a manual review of image descriptions.
+Both tools reported all five missing metadata fields and a missing table of contents role in each of the 13 books. They reported a missing language in the same three publications, once in each. EPUBLint also recommended a second language attribute in 34 documents and asked about landmarks in all 13 books. Two publications prompted a manual review of image descriptions.
 
-The [12 small examples](../tests/a11y_samples.py) isolate one change at a time. The table compares the topic of the findings, regardless of severity. A dash means no finding for that example.
+The [12 small examples](../tests/a11y_samples.py) isolate one change at a time. We compared the topics of the findings by hand, regardless of severity. A dash means no finding for that example.
 
 | Example | EPUBLint | Ace |
 | --- | --- | --- |
@@ -61,7 +61,7 @@ The last row is a reason to run both. EPUBLint sees a syntactically valid color 
 
 Each cell gives EPUBLint first, then Ace. The 100-chapter book uses [generated placeholder text](../tests/books.py). No unpublished books were used.
 
-| Inputs | Median elapsed ms | Median peak RSS MiB |
+| Inputs | Median elapsed ms | Peak RSS MiB per book, median across books |
 | --- | ---: | ---: |
 | 13 W3C publications | 2.273 / 791.230 | 2.031 / 584.344 |
 | 12 small examples | 2.155 / 740.674 | 1.984 / 503.328 |
@@ -69,7 +69,7 @@ Each cell gives EPUBLint first, then Ace. The 100-chapter book uses [generated p
 
 We ran three fresh processes per book for each tool on an Apple M2 with 8 GB RAM. We took the median for each book before summarizing across books. Elapsed time includes startup, checking, report output and exit. EPUBLint writes JSON. Ace writes its standard reports and launches a browser. This measures the cost of each workflow. It cannot predict equal-coverage performance.
 
-EPUBLint peak RSS comes from `wait4`. For Ace we made a separate run, sampling the combined RSS of the process and its descendants with `ps`, waiting 40 ms between snapshots. Sampling can miss short peaks and the sum can count shared pages more than once. Treat the browser memory figures as estimates. We used Node 26.0.0, Puppeteer 24.43.1 and Chrome for Testing 148.0.7778.97.
+EPUBLint peak RSS comes from `wait4`. For Ace we made one separate memory run per book, sampling the combined RSS of the process and its descendants with `ps`, waiting 40 ms between snapshots. Sampling can miss short peaks and reparented processes. The sum can count shared pages more than once. Treat the browser memory figures as estimates. We used Node 26.0.0, Puppeteer 24.43.1 and Chrome for Testing 148.0.7778.97.
 
 ### Reproduce the comparison
 
@@ -82,4 +82,4 @@ python3 tools/compare_ace.py ace "$work/books" --binary "$work/node_modules/.bin
 python3 tools/compare_ace.py epublint "$work/books" --binary build/epublint > "$work/epublint.jsonl"
 ```
 
-The [comparison script](../tools/compare_ace.py) verifies the selected fixture contents, checks that each run produced a report and compares the finding IDs across runs. It prints one row per input and discards the detailed reports.
+The [comparison script](../tools/compare_ace.py) verifies the selected fixture contents, checks that each run produced a report and checks that each tool reports a consistent list of finding IDs across its own runs. It prints one row per input and discards the detailed reports.

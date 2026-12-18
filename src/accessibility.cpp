@@ -1,5 +1,7 @@
 #include "accessibility.hpp"
 
+#include <utf8proc.h>
+
 namespace lint {
 namespace {
 struct PropertyCheck {
@@ -20,8 +22,38 @@ constexpr PropertyCheck discoverability[] = {
     {"accessibilitySummary", "A11Y-014", "Consider adding a schema:accessibilitySummary for readers.",
      Severity::warning}};
 
+// XML token separation is deliberately narrower than human whitespace.
+// Layout spacers and direction controls cannot name a heading or image.
+bool readable(View text) {
+    while (!text.empty()) {
+        if (static_cast<unsigned char>(text[0]) < 128) {
+            if (!space(text[0])) return true;
+            text.remove_prefix(1);
+            continue;
+        }
+        utf8proc_int32_t point;
+        auto n = utf8proc_iterate(reinterpret_cast<const utf8proc_uint8_t*>(text.data()),
+                                  std::min<size_t>(4, text.size()), &point);
+        if (n < 1) return false;
+        auto category = utf8proc_category(point);
+        if (category != UTF8PROC_CATEGORY_ZS && category != UTF8PROC_CATEGORY_ZL &&
+            category != UTF8PROC_CATEGORY_ZP && category != UTF8PROC_CATEGORY_CF &&
+            category != UTF8PROC_CATEGORY_CC)
+            return true;
+        text.remove_prefix(size_t(n));
+    }
+    return false;
+}
+
 bool labelled(Attrs a) {
-    return !trim(a.get("aria-label")).empty() || !trim(a.get("aria-labelledby")).empty();
+    if (readable(a.get("aria-label"))) return true;
+    View targets = a.get("aria-labelledby");
+    if (targets.empty()) return false;
+    View id = a.get("id");
+    if (id.empty()) id = a.get("id", ns_xml);
+    bool other = false;
+    words(targets, [&](View key) { other |= key != id && readable(key); });
+    return other;
 }
 
 bool presentation(View role) {
@@ -38,7 +70,7 @@ void AccessMetadata::bind(View prefix, View uri) {
 
 void AccessMetadata::observe(View term, View value) {
     const auto colon = term.find(':');
-    if (colon == View::npos || trim(value).empty()) return;
+    if (colon == View::npos || !readable(value)) return;
     View prefix = term.substr(0, colon);
     if ((prefix != "schema" || schema_rebound) && !aliases.contains(prefix)) return;
     for (size_t i = 0; i < std::size(discoverability); ++i)
@@ -54,8 +86,9 @@ void AccessMetadata::finish(Context c) const {
 
 void Accessibility::image(Attrs a, Frame& f) {
     View alt = a.get("alt"), title = trim(a.get("title"));
-    bool decorative = presentation(trim(a.get("role"))) || (alt.data() && alt.empty());
-    f.named = !trim(alt).empty() || labelled(a) || !title.empty();
+    bool decorative =
+        !a.contains("tabindex") && (presentation(trim(a.get("role"))) || (alt.data() && alt.empty()));
+    f.named = readable(alt) || labelled(a) || readable(title);
     if (decorative && !f.named) {
         if (!decoration_review)
             reader.review("A11Y-003",
@@ -108,15 +141,15 @@ void Accessibility::open(size_t depth, QName n, Attrs a) {
     }
     if (n.uri != ns_html) return;
     View tag = n.local;
-    if (reader.v3 && role.empty() && tag == "nav" && has(a.get("type", ns_epub), "toc"))
+    if (reader.v3 && tag == "nav" && has(a.get("type", ns_epub), "toc") && !has(role, "doc-toc"))
         reader.warn("A11Y-021", "Consider adding the doc-toc role to the table of contents.", reader.pos());
     if (tag == "img") image(a, f);
-    if ((tag == "main" && role.empty()) || role == "main") {
+    if ((tag == "main" && role.empty()) || ieq(role, "main")) {
         if (++mains > 1)
             reader.warn("A11Y-015", "More than one main landmark is exposed in the markup.", reader.pos());
     }
     bool native_heading = tag.size() == 2 && tag[0] == 'h' && tag[1] >= '1' && tag[1] <= '6';
-    if ((native_heading && role.empty()) || role == "heading") {
+    if ((native_heading && role.empty()) || ieq(role, "heading")) {
         f.heading = true;
         f.at = reader.pos();
         unsigned level = native_heading ? unsigned(tag[1] - '0') : 0;
@@ -124,13 +157,13 @@ void Accessibility::open(size_t depth, QName n, Attrs a) {
             unsigned parsed = 0;
             auto end = value.data() + value.size();
             auto result = std::from_chars(value.data(), end, parsed);
-            if (result.ec == std::errc{} && result.ptr == end) level = parsed;
+            if (result.ec == std::errc{} && result.ptr == end && parsed) level = parsed;
         }
         if (!level)
             reader.err("A11Y-016", "Give this heading role an aria-level.", f.at);
         else if (last_level && level > last_level && level - last_level > 1)
             reader.warn("A11Y-006", "The heading outline skips a level in this document.", f.at);
-        last_level = level;
+        if (level) last_level = level;
     }
     if (tag == "table") {
         // A nested table must neither supply nor inherit its parent's headers.
@@ -138,7 +171,7 @@ void Accessibility::open(size_t depth, QName n, Attrs a) {
         f.data_table = !presentation(role);
         f.at = reader.pos();
     } else if (f.table && stack[f.table].data_table) {
-        if ((tag == "th" && !presentation(role)) || role == "rowheader" || role == "columnheader") {
+        if ((tag == "th" && !presentation(role)) || ieq(role, "rowheader") || ieq(role, "columnheader")) {
             f.header = true;
             f.at = reader.pos();
             stack[f.table].contains_header = true;
@@ -146,12 +179,12 @@ void Accessibility::open(size_t depth, QName n, Attrs a) {
             stack[f.table].contains_cell = true;
     }
     if (f.heading || f.header) f.needs_text = true;
-    if (f.needs_text && !f.named) f.named = labelled(a) || !trim(a.get("title")).empty();
+    if (f.needs_text && !f.named) f.named = labelled(a) || readable(a.get("title"));
 }
 
 void Accessibility::text(size_t depth, View s) {
     auto& f = stack[depth];
-    if (f.needs_text && !f.named && !trim(s).empty()) f.named = true;
+    if (f.needs_text && !f.named && readable(s)) f.named = true;
 }
 
 void Accessibility::close(size_t depth) {
@@ -160,7 +193,10 @@ void Accessibility::close(size_t depth) {
     if (f.named && stack[depth - 1].needs_text) stack[depth - 1].named = true;
     if (f.heading && !f.named)
         reader.warn("A11Y-007", "This heading appears to have no readable label.", f.at);
-    if (f.header && !f.named) reader.review("A11Y-017", "Is this empty table header intentional?", f.at);
+    if (f.header && !f.named && !stack[f.table].empty_header) {
+        stack[f.table].empty_header = true;
+        reader.review("A11Y-017", "Are the empty headers in this table intentional?", f.at);
+    }
     if (f.data_table && f.contains_cell && !f.contains_header)
         reader.warn("A11Y-008", "This table has data cells but no marked headers.", f.at);
 }

@@ -73,19 +73,32 @@ const char* name(Severity s) {
 Issue* Log::sample(Severity s) {
     ++totals[size_t(s)];
     if (issues.size() < max_issues) return &issues.emplace_back();
-    // The detail cap must not short-circuit later validation or hide the first
-    // example of a more severe finding. Counts include every observation.
+    // Evict reviews before warnings, and warnings before errors. Once
+    // we start scanning a rank we can never insert that rank again, since
+    // inserting it would require a less severe slot which is exhausted.
     truncated = true;
-    if (s == Severity::review) return nullptr;
-    auto& cursor = before[size_t(s)];
-    while (cursor) {
-        auto& slot = issues[--cursor];
-        if (slot.severity > s) return &slot;
+    // Preserve the original sampling contract for clients using the default profile.
+    if (!accessibility) {
+        if (s == Severity::warning || s == Severity::review || totals[size_t(s)] > 1) return nullptr;
+        auto slot =
+            std::find_if(issues.rbegin(), issues.rend(), [&](const Issue& i) { return i.severity > s; });
+        return slot != issues.rend() ? &*slot : nullptr;
+    }
+    for (size_t rank = size_t(Severity::review); rank > size_t(s); --rank) {
+        auto& cursor = before[rank - 1];
+        while (cursor) {
+            auto& slot = issues[--cursor];
+            if (size_t(slot.severity) == rank) return &slot;
+        }
     }
     return nullptr;
 }
 
 Issue* Log::add(Severity s, const char* code, View path, Pos pos, View message) {
+    if (accessibility && View(code).starts_with("A11Y-")) {
+        accessibility_errors += s == Severity::error;
+        accessibility_warnings += s == Severity::warning;
+    }
     auto slot = sample(s);
     if (slot)
         *slot = {
@@ -102,6 +115,8 @@ void Log::take_issues(Log& other) {
         if (auto slot = sample(i.severity)) *slot = std::move(i);
     }
     for (size_t i = 0; i < totals.size(); ++i) totals[i] += other.totals[i];
+    accessibility_errors += other.accessibility_errors;
+    accessibility_warnings += other.accessibility_warnings;
     truncated |= other.truncated;
     other = Log{};
 }
@@ -119,7 +134,10 @@ const char* Report::json() {
     out += R"({"checker":{"checkerName":"EPUBLint","checkerVersion":"EPUBLint )" EPUBLINT_VERSION;
     out += R"(","nFatal":)" + std::to_string(counts[0]) + R"(,"nError":)" + std::to_string(counts[1]) +
            R"(,"nWarning":)" + std::to_string(counts[2]);
-    if (accessibility) out += R"(,"accessibility":true,"nReview":)" + std::to_string(counts[3]);
+    if (accessibility)
+        out += R"(,"accessibility":true,"nReview":)" + std::to_string(counts[3]) +
+               R"(,"nAccessibilityError":)" + std::to_string(accessibility_errors) +
+               R"(,"nAccessibilityWarning":)" + std::to_string(accessibility_warnings);
     if (truncated) out += R"(,"messagesTruncated":true)";
     out += R"(},"messages":[)";
     bool first = true;

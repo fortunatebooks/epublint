@@ -126,7 +126,7 @@ struct DocumentReader final : Visitor {
             syntax("Unknown ARIA attribute aria-" + std::string(key.substr(0, 96)) + ".");
         } else if (rules::aria_ids.contains(key)) {
             if (trim(value).empty()) syntax("An ARIA target ID is required.");
-            if (log.accessibility && one_of(key, "activedescendant", "errormessage") &&
+            if (log.accessibility && one_of(key, "activedescendant", "details", "errormessage") &&
                 trim(value).find_first_of(" \r\n\t\f") != View::npos)
                 err("A11Y-019", "This ARIA attribute must identify just one element.", pos());
             words(value, [&](View target) {
@@ -755,6 +755,13 @@ struct DocumentReader final : Visitor {
         if (n.uri == ns_svg) {
             if ((parent.flags & rules::Known) && n.local != "svg")
                 syntax("Inline SVG must start with svg.");
+            if (audit) {
+                for (auto pair = a.data; *pair; pair += 2) {
+                    View key(*pair);
+                    if (key.starts_with("aria-") && rules::aria_ids.contains(key.substr(5)))
+                        aria(key.substr(5), pair[1]);
+                }
+            }
             vector_element(n, a, f);
         } else if (n.uri == ns_math) {
             f.tag = Math;

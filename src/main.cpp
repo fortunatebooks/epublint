@@ -185,9 +185,11 @@ int execute(const Strings& args) {
                 if (result == 2 || (!opts.quiet && json != &std::cout)) {
                     auto& stream = result == 2 ? std::cerr : std::cout;
                     stream << safe(path) << ": "
-                           << (result == 0   ? "no errors"
-                               : result == 1 ? "invalid"
-                                             : "failed")
+                           << (result == 0 ? "no errors"
+                               : result == 1
+                                   ? (opts.flags & EPUBLINT_ACCESSIBILITY ? "errors in selected checks"
+                                                                          : "invalid")
+                                   : "failed")
                            << '\n';
                     if (opts.flags & EPUBLINT_ACCESSIBILITY)
                         stream << "  Includes static accessibility checks. Human review is still needed.\n";

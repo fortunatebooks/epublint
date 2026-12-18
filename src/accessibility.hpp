@@ -10,7 +10,7 @@ class Accessibility {
         unsigned table = 0;
         bool hidden = false, named = false, needs_text = false;
         bool heading = false, header = false, data_table = false;
-        bool contains_header = false, contains_cell = false;
+        bool contains_header = false, contains_cell = false, empty_header = false;
     };
 
     Visitor& reader;

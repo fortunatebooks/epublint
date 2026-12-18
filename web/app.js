@@ -127,23 +127,28 @@ function present(file, result) {
     report = result;
     const { nFatal, nError, nWarning, nReview = 0, accessibility, messagesTruncated } = report.checker;
     const errors = nFatal + nError;
+    const { nAccessibilityError = 0, nAccessibilityWarning = 0 } = report.checker;
+    const auditOnly = nAccessibilityError && nAccessibilityError === nError;
     id("filename").textContent = display(file.name);
     id("errors").textContent = errors;
     id("warnings").textContent = nWarning;
     id("errors-label").textContent = errors === 1 ? "Error" : "Errors";
     id("warnings-label").textContent = nWarning === 1 ? "Warning" : "Warnings";
     id("summary").className = "summary" + (errors ? " error" : nWarning ? " warn" : "");
-    id("outcome").textContent = nFatal ? "Check incomplete" : errors ? "Invalid" :
-        nWarning ? "Valid with warnings" : "Valid";
+    id("outcome").textContent = nFatal ? "Check incomplete" : auditOnly ? "Accessibility errors" :
+        errors ? "Invalid" : nWarning ? "Valid with warnings" : "Valid";
     id("details").textContent = nFatal ? "A fatal error stopped the check. Fix it and try again." :
+        auditOnly ? "The EPUB checks found no errors. Review the accessibility findings below." :
         errors === 1 ? "Fix the error below, then check a new export." :
         errors ? "Fix the errors below, then check a new export." :
         nWarning ? "No errors found. Review the warnings below." :
-        nReview ? "No errors found. Consider the questions below." : "Your file passed all implemented checks.";
+        nReview ? "No errors found. Consider the questions below." : "Your book passed the EPUB rules we check.";
     id("review-filter").hidden = !accessibility;
     id("audit-note").hidden = !accessibility;
     id("audit-note").textContent = accessibility
-        ? "Accessibility checks selected · " + nReview + (nReview === 1 ? " question" : " questions") +
+        ? "Accessibility · " + nAccessibilityError + (nAccessibilityError === 1 ? " error, " : " errors, ") +
+          nAccessibilityWarning + (nAccessibilityWarning === 1 ? " warning, " : " warnings, ") +
+          nReview + (nReview === 1 ? " question" : " questions") +
           " for review. Check contrast, reading order and descriptions by hand."
         : "";
     id("findings").hidden = !report.messages.length;
