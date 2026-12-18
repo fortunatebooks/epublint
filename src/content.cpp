@@ -8,7 +8,12 @@ namespace {
 using rules::Tag;
 using enum Tag;
 
+enum class Terms : unsigned char { empty, terms, descriptions, groups };
+
 struct Frame {
+    Terms terms = Terms::empty;
+    unsigned char operands = 0;
+    bool term_group = false;
     Tag tag = Other;
     u32 flags = 0, ancestors = 0, children = 0;
     Role links = Role::link;
@@ -32,45 +37,6 @@ bool positive_length(View value) {
         nonzero |= c != '0';
     }
     return nonzero;
-}
-
-std::optional<double> clock_value(View value) {
-    auto s = trim(value);
-    if (s.starts_with("npt=")) s.remove_prefix(4);
-    double scale = 1, seconds = 0;
-    if (s.ends_with("ms")) {
-        scale = 0.001;
-        s.remove_suffix(2);
-    } else if (s.ends_with("min")) {
-        scale = 60;
-        s.remove_suffix(3);
-    } else if (s.ends_with("h")) {
-        scale = 3600;
-        s.remove_suffix(1);
-    } else if (s.ends_with("s"))
-        s.remove_suffix(1);
-    for (int field = 0; field < 3; ++field) {
-        auto n = s.find(':');
-        auto part = s.substr(0, n);
-        if (part.empty()) return {};
-        double number = 0, fraction = 0;
-        for (char c : part) {
-            if (c == '.' && !fraction && n == View::npos)
-                fraction = 0.1;
-            else if (!digit(c))
-                return {};
-            else if (fraction) {
-                number += (c - '0') * fraction;
-                fraction *= 0.1;
-            } else
-                number = number * 10 + (c - '0');
-        }
-        if (!std::isfinite(number) || (field && number >= 60)) return {};
-        seconds = seconds * 60 + number;
-        if (n == View::npos) return seconds * scale;
-        s.remove_prefix(n + 1);
-    }
-    return {};
 }
 
 struct DocumentReader final : Visitor {
@@ -318,11 +284,30 @@ struct DocumentReader final : Visitor {
                 parent.label = true;
             }
         }
-        if (p == Dl && tag != Dt && tag != Dd && tag != Div && tag != Script && n.local != "template")
-            syntax("Expected terms and descriptions in a definition list.");
-        if ((tag == Dt || tag == Dd) && p != Dl &&
-            !(v3 && p == Div && depth >= 2 && frames[depth - 2].tag == Dl))
+        if ((p == Dl || parent.term_group) && tag != Script && n.local != "template") {
+            if (!v3) {
+                if (tag != Dt && tag != Dd) syntax("Expected a term or description.");
+            } else if (p == Dl && tag == Div &&
+                       (parent.terms == Terms::empty || parent.terms == Terms::groups)) {
+                parent.terms = Terms::groups;
+                f.term_group = true;
+            } else if (tag == Dt && parent.terms != Terms::groups) {
+                if (parent.term_group && parent.terms == Terms::descriptions)
+                    syntax("A div in dl can only wrap one term group.");
+                parent.terms = Terms::terms;
+            } else if (tag == Dd && (parent.terms == Terms::terms || parent.terms == Terms::descriptions)) {
+                parent.terms = Terms::descriptions;
+            } else
+                syntax("Expected terms followed by descriptions. Use div wrappers consistently.");
+        } else if (tag == Dt || tag == Dd)
             syntax("Term or description outside a definition list.");
+        if (p == Picture && tag != Script && n.local != "template") {
+            if (parent.label || (tag != Img && tag != Source))
+                syntax("Expected sources followed by one image.");
+            if (tag == Img) parent.label = true;
+        }
+        if ((tag == Rows || one_of(n.local, "caption", "colgroup")) && p != Table)
+            syntax("Table sections and captions must be direct children of table.");
         if ((parent.flags & rules::Empty) ||
             ((parent.flags & rules::PhrasingOnly) && (f.flags & rules::Block)))
             syntax("Element " + quote(n.local) + " is not allowed inside this parent.");
@@ -426,6 +411,31 @@ struct DocumentReader final : Visitor {
         rule.tag = f.tag;
         attributes(a, f, rule);
         navigation_structure(parent, f, a);
+        if (v3) {
+            auto integer = [&](View key, bool positive) {
+                auto value = a.get(key);
+                if (!value.data()) return;
+                if (!positive && value.starts_with('-')) value.remove_prefix(1);
+                if (value.empty() || value.find_first_not_of("0123456789") != View::npos ||
+                    (positive && value.find_first_not_of('0') == View::npos))
+                    syntax("Invalid integer for " + quote(key) + ".");
+            };
+            if (f.tag == Ol) {
+                integer("start", false);
+                if (a.contains("type") && !one_of(a.get("type"), "1", "a", "A", "i", "I"))
+                    syntax("Invalid ordered list marker type.");
+                if (auto value = a.get("reversed"); !value.empty() && !ieq(value, "reversed"))
+                    syntax("Expected an empty value or reversed.");
+            } else if (f.tag == Li) {
+                integer("value", false);
+                if (parent.tag != Ol && a.contains("value"))
+                    syntax("List item values require an ordered list.");
+            } else if (n.local == "textarea") {
+                integer("cols", true);
+                integer("rows", true);
+            } else if (one_of(n.local, "col", "colgroup"))
+                integer("span", true);
+        }
         switch (f.tag) {
         case A:
         case Area: {
@@ -433,6 +443,7 @@ struct DocumentReader final : Visitor {
             if (href.data()) {
                 if (f.links == Role::landmark) {
                     auto kind = a.get("type", ns_epub);
+                    if (parent.tag == Li && trim(kind).empty()) syntax("A landmark link needs epub:type.");
                     if (!kind.empty() &&
                         !landmarks.insert(std::string(kind) + "\n" + std::string(href)).second)
                         syntax("A landmark with this type and destination already exists.");
@@ -534,6 +545,11 @@ struct DocumentReader final : Visitor {
             ref(a.get("poster"), Role::poster);
             break;
         case Source:
+            if (parent.tag == Picture && (!a.contains("srcset") || a.contains("src")))
+                syntax("Use srcset instead of src for picture sources.");
+            if ((parent.tag == Video || parent.tag == Audio) &&
+                (!a.contains("src") || a.contains("srcset")))
+                syntax("A media source requires src and cannot use srcset.");
             ref(a.get("src"), parent.tag == Video ? Role::video_source : Role::audio_source, a.get("type"));
             if (a.contains("src") && !doc.refs.empty()) doc.refs.back().group = parent.group;
             srcset(a.get("srcset"), Role::picture_source, a.get("type"));
@@ -636,12 +652,15 @@ struct DocumentReader final : Visitor {
     }
 
     void overlay(View tag, Attrs a, Frame& parent, Frame& f) {
+        if (one_of(tag, "par", "seq") && parent.tag != Body && parent.tag != Seq)
+            syntax("Expected par or seq inside body or seq.");
         if (tag == "smil") {
+            if (depth != 1) syntax("Nested SMIL root.");
             f.tag = Smil;
             if (a.get("version") != "3.0") syntax("Expected SMIL 3.0.");
         } else if (tag == "body") {
             f.tag = Body;
-            ++bodies;
+            if (parent.tag != Smil || ++bodies != 1) syntax("Expected one body inside smil.");
         } else if (tag == "par")
             f.tag = Par;
         else if (tag == "seq")
@@ -726,10 +745,16 @@ struct DocumentReader final : Visitor {
             return;
         }
         attributes(a, f);
-        if (n.uri == ns_svg)
+        if (n.uri == ns_svg) {
+            if ((parent.flags & rules::Known) && n.local != "svg")
+                syntax("Inline SVG must start with svg.");
             vector_element(n, a, f);
-        else if (n.uri == ns_math) {
+        } else if (n.uri == ns_math) {
             f.tag = Math;
+            if (one_of(n.local, "mfrac", "mroot", "munder", "mover", "msup", "msub"))
+                f.operands = 2;
+            else if (one_of(n.local, "msubsup", "munderover"))
+                f.operands = 3;
             if (one_of(media, xhtml, svg)) doc.features |= Property::Math;
             if (n.local == "math") ref(a.get("altimg"), Role::image);
             ref(a.get("href"), Role::link);
@@ -792,6 +817,13 @@ struct DocumentReader final : Visitor {
             check_css(doc, path, style, style_at);
             styles = 0;
         }
+        if (f.terms == Terms::terms || (f.term_group && f.terms == Terms::empty))
+            syntax("Missing description in definition list.");
+        if (f.tag == Picture && !f.label) syntax("Missing img in picture.");
+        if (f.operands && f.children != f.operands)
+            syntax("Expected " + std::to_string(f.operands) + " child elements in this MathML expression.");
+        if (media == smil && (f.tag == Body || f.tag == Seq) && !f.children)
+            syntax("Expected a sequence or parallel group in the media overlay.");
         if (navigation && f.links != Role::link) {
             if (f.tag == Nav && !f.list) syntax("Missing navigation list.");
             if (f.tag == Ol && !f.children) syntax("Empty navigation list.");

@@ -1,5 +1,6 @@
 #include "book.hpp"
 #include "metadata.hpp"
+#include "semantics.hpp"
 
 namespace lint {
 namespace {
@@ -277,6 +278,8 @@ struct PackageReader final : Visitor {
             } else if (property == "source-of" && s == "pagination")
                 book.pagination_source = true;
             else if (property == "media:duration") {
+                if (!clock_value(s) || s.starts_with("npt="))
+                    err("RSC-005", "Invalid media overlay duration.", at);
                 if (refines.empty())
                     duration = true;
                 else
@@ -369,7 +372,22 @@ struct PackageReader final : Visitor {
         if (linear.data() && !one_of(linear, "yes", "no")) syntax("linear must be yes or no.");
         auto props = a.get("properties");
         u32 override_groups = 0;
+        u32 positions = 0;
         words(props, [&](View property_name) {
+            if (property_name.starts_with("rendition:")) {
+                auto name = property_name.substr(10);
+                if (!one_of(name, "flow-auto", "flow-paginated", "flow-scrolled-continuous",
+                            "flow-scrolled-doc", "layout-pre-paginated", "layout-reflowable",
+                            "orientation-auto", "orientation-landscape", "orientation-portrait",
+                            "spread-auto", "spread-both", "spread-landscape", "spread-none",
+                            "spread-portrait", "page-spread-center", "page-spread-left",
+                            "page-spread-right", "align-x-center"))
+                    err("OPF-027", "Unknown rendition override " + quote(property_name) + ".", pos());
+            }
+            // The prefixed and unprefixed spellings may coexist for compatibility.
+            if (one_of(property_name, "page-spread-left", "rendition:page-spread-left")) positions |= 1;
+            if (one_of(property_name, "page-spread-right", "rendition:page-spread-right")) positions |= 2;
+            if (property_name == "rendition:page-spread-center") positions |= 4;
             for (auto [prefix, bit] : {std::pair{"rendition:flow-"sv, 1u},
                                        {"rendition:orientation-"sv, 2u},
                                        {"rendition:spread-"sv, 4u},
@@ -389,9 +407,10 @@ struct PackageReader final : Visitor {
         });
         if (has(props, "page-spread-left") && has(props, "page-spread-right"))
             err("OPF-011", "An item cannot be on both facing pages.", pos());
+        else if (positions && (positions & (positions - 1)))
+            syntax("Conflicting page spread positions.");
         std::optional<bool> fixed;
-        if (has(props, "rendition:layout-pre-paginated") || has(props, "rendition:layout-roll"))
-            fixed = true;
+        if (has(props, "rendition:layout-pre-paginated")) fixed = true;
         if (has(props, "rendition:layout-reflowable")) {
             if (roll)
                 syntax("A roll layout cannot be overridden as reflowable.");

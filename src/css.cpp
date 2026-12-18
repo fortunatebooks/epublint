@@ -253,7 +253,10 @@ class Css : public Context {
                     first = word;
                     importing = ieq(word, "@import");
                 }
-                if (c == '.' && !colon && !directive && stack[depth].declarations) bad_name = true;
+                if (!colon && !directive && stack[depth].declarations &&
+                    (!beginning || c == '.' || digit(c) ||
+                     (c == '-' && (word.size() == 1 || digit(word[1])))))
+                    bad_name = true;
                 if (c == '.' && word.size() > 1 && !digit(word[1]) && !stack[depth].declarations) {
                     if (doc.classes.emplace(word.substr(1)).second) doc.cost.charge(word.size());
                 }

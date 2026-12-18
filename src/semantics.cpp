@@ -1,7 +1,55 @@
 #include "semantics.hpp"
 #include "url.hpp"
+#include <cmath>
 
 namespace lint {
+std::optional<double> clock_value(View value) {
+    auto s = trim(value);
+    if (s.starts_with("npt=")) s.remove_prefix(4);
+    auto original = s;
+    double scale = 1, seconds = 0;
+    if (s.ends_with("ms")) {
+        scale = 0.001;
+        s.remove_suffix(2);
+    } else if (s.ends_with("min")) {
+        scale = 60;
+        s.remove_suffix(3);
+    } else if (s.ends_with("h")) {
+        scale = 3600;
+        s.remove_suffix(1);
+    } else if (s.ends_with("s"))
+        s.remove_suffix(1);
+    bool clock = s.find(':') != View::npos;
+    if (clock && s.size() != original.size()) return {};
+    for (int field = 0; field < 3; ++field) {
+        auto n = s.find(':');
+        auto part = s.substr(0, n);
+        if (part.empty() || part.front() == '.' || part.back() == '.') return {};
+        if (clock) {
+            auto digits = part.substr(0, part.find('.')).size();
+            bool hours = field == 0 && n != View::npos && s.find(':', n + 1) != View::npos;
+            if (!hours && (digits != 2 || part.front() > '5')) return {};
+        }
+        double number = 0, fraction = 0;
+        for (char c : part) {
+            if (c == '.' && !fraction && n == View::npos)
+                fraction = 0.1;
+            else if (!digit(c))
+                return {};
+            else if (fraction) {
+                number += (c - '0') * fraction;
+                fraction *= 0.1;
+            } else
+                number = number * 10 + (c - '0');
+        }
+        if (!std::isfinite(number) || (field && number >= 60)) return {};
+        seconds = seconds * 60 + number;
+        if (n == View::npos) return seconds * scale;
+        s.remove_prefix(n + 1);
+    }
+    return {};
+}
+
 namespace {
 bool numeric(View s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), digit);
