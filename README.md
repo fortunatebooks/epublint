@@ -64,8 +64,10 @@ See the [development roadmap](docs/roadmap.md) for planned checks and release pr
 
 ## Measured results
 
-See [release measurements](docs/release-results.md) for the latest speed,
-memory and validation comparisons. The table below captures the 0.2 baseline.
+[Release measurements](docs/release-results.md) cover speed, memory and diagnostic
+agreement. We also [investigated the disagreements](docs/results-0.7.md)
+and tried 47 more public books from DAISY and Readium. The table below
+captures the 0.2 baseline.
 
 EPUBLint 0.2 caught **37 more defects** than 0.1 in our [84 paired tests](tests/mutations.py).
 Both versions accepted every valid example. The new checks cover cases such
