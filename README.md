@@ -8,6 +8,8 @@ EPUBLint is an independent C++23 implementation with a small native executable,
 a C ABI, a C++ wrapper and a [Rust binding](bindings/rust/epublint.rs). It runs
 offline and can check an in-memory export before you write it to disk.
 
+**Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
+
 **Early release.** EPUBLint checks a growing set of rules. A clean result
 covers those rules only. Keep
 [EPUBCheck](https://www.w3.org/publishing/epubcheck/) in workflows that need
