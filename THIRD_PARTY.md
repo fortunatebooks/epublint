@@ -28,6 +28,10 @@ The default build statically links these dependencies. Keep their notices with d
 
 ## libdeflate 1.27
 
+The default build adds EPUBLint's private streaming hooks to a build-tree
+copy of the pinned decoder. The upstream source tree remains unchanged.
+Use `-DEPUBLINT_WINDOWED_INFLATE=OFF` to build the unmodified decoder.
+
     Copyright 2016 Eric Biggers
     Copyright 2024 Google LLC
 

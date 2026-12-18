@@ -162,10 +162,21 @@ can pass straight to a consumer. For common Deflate members up to 2 MiB the
 engine uses libdeflate and reuses its output buffer. It can extend that path
 to compressible members up to 6 MiB with at most 3 MiB of packed data. The
 two buffers grow independently and never need their old contents copied
-on growth. Other Deflate streams go through zlib in 64 KiB blocks. Binary
-signature checks only need the first bytes, but the engine consumes the
-stream to check its size and CRC. This
-costs time on some image- and font-heavy books.
+on growth. For larger documents we stream through zlib in 64 KiB blocks.
+
+**Verify large assets in parallel.** A font or image can have a valid
+signature and damaged bytes near the end. An optional adapter to the pinned
+libdeflate decoder keeps a 64-byte prefix for type checks while verifying
+the entire stream, including its exact length and CRC. Each worker reuses
+a 256 KiB input buffer and a 256 KiB output buffer. The output keeps the
+last 32 KiB of history so matches can cross a buffer boundary. In-memory
+exports already provide the input bytes and need no input buffer.
+
+Large groups of independent binary assets can use up to three temporary
+helpers alongside the caller. The caller can parse earlier documents while
+those assets are being checked. The helpers finish before the call returns.
+Findings are still issued in manifest order. See [the implementation
+notes](docs/validation.md#large-binary-resources) for eligibility and fallback.
 
 **Compile known rules.** The HTML vocabulary and attribute sets become
 lookup tables at compile time. Each element has an index, even if it shares
@@ -195,8 +206,8 @@ and cross-document checks always run again. Stateless checks avoid cache
 storage entirely.
 
 **Make expensive output optional.** Native clients can iterate findings
-without creating a JSON string. Reports own their data. Applications control
-worker lifetimes, so linking the library does not start background threads.
+without creating a JSON string. Reports own their data. The library keeps
+no worker pool alive between validation calls.
 
 ## Build options
 
@@ -208,6 +219,7 @@ worker lifetimes, so linking the library does not start background threads.
 | `EPUBLINT_BUILD_EXAMPLES` | OFF | C and C++ sample programs |
 | `EPUBLINT_LTO` | OFF | Link-time optimization in Release builds where supported |
 | `EPUBLINT_SYSTEM_DEPS` | OFF | Use installed Expat 2.6+, zlib, libdeflate and utf8proc |
+| `EPUBLINT_WINDOWED_INFLATE` | ON | Bound binary decode buffers and enable temporary helpers with the pinned libdeflate |
 
 As a CMake subproject only the static library is enabled by default. For an
 offline system build, use `-DEPUBLINT_SYSTEM_DEPS=ON` and provide `pkg-config`

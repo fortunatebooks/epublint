@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-from books import book, pack
+from books import OPF, STYLE, book, pack
 
 CLI = Path(sys.argv.pop(1)).resolve()
 
@@ -130,6 +130,47 @@ class ArchiveTest(unittest.TestCase):
             valid, invalid = self.reports([data, bad])
             self.assertEqual(valid["checker"]["nFatal"], 0)
             self.assertIn("PKG-004", [m["ID"] for m in invalid["messages"]])
+
+    def test_large_manifest_fonts(self):
+        # Generated dummy bytes, solely for ZIP integrity and signature checks.
+        items = book()
+        rng = random.Random(123)
+        for i in range(4):
+            name = f"example{i}.otf"
+            item = f'<item id="font{i}" href="{name}" media-type="font/otf"/>'
+            items[OPF] = items[OPF].replace("</manifest>", item + "</manifest>")
+            items[STYLE] += f'\n@font-face {{font-family: a{i}; src: url("{name}")}}'
+            block = rng.randbytes(24 * 1024)
+            items["EPUB/" + name] = b"OTTO" + block * (68 + i) + rng.randbytes(320 * 1024)
+
+        data = pack(items)
+        directory = data.rindex(b"PK\x01\x02")
+        local = struct.unpack_from("<I", data, directory + 42)[0]
+        crc, packed, size = struct.unpack_from("<III", data, directory + 16)
+        start = local + 30 + sum(struct.unpack_from("<HH", data, local + 26))
+
+        def both(offset, value):
+            return replace_int(replace_int(data, directory + 16 + offset, "I", value),
+                               local + 14 + offset, "I", value)
+
+        damaged = bytearray(data)
+        damaged[start + packed - 9] ^= 16
+        cases = [data, both(0, crc ^ 1), damaged, both(8, size - 1), both(8, size + 1)]
+        valid, *failures = self.reports(cases)
+        self.assertEqual(valid["messages"], [])
+        for row in failures:
+            self.assertIn("PKG-004", [m["ID"] for m in row["messages"]])
+
+        # Resource completion order must not affect diagnostic order.
+        for i in range(4):
+            path = f"EPUB/example{i}.otf"
+            items[path] = b"FAKE" + items[path][4:]
+        invalid = pack(items)
+        reports = list(self.reports([invalid] * 3))
+        for row in reports:
+            self.assertEqual([m["ID"] for m in row["messages"]], ["LINT-101"] * 4)
+            self.assertEqual([m["locations"][0]["path"] for m in row["messages"]],
+                             [f"EPUB/example{i}.otf" for i in range(4)])
 
     def test_partial_writes_and_bit_errors(self):
         data = pack(book())

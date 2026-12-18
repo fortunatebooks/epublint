@@ -62,6 +62,32 @@ cells. For EPUB 3, the engine also checks the integer bounds on spans and
 resolves `headers` to header cells in the same table. It does not build a
 full two-dimensional grid to test every possible overlap.
 
+## Large binary resources
+
+When an archive expands to at least 4 MiB and has a single rendition, the
+bundled build can scan local Deflate-compressed binary manifest items of
+64 KiB or larger. It skips encrypted and obfuscated entries, XML, CSS, and
+resources eligible for the editing cache. The normal reader handles these.
+If the candidate set expands to at least 4 MiB across multiple entries, the
+largest entries get priority and up to three helpers can join the caller.
+Concurrent checks share the helper allowance. A single worker also works.
+
+The [CMake adapter](../cmake/WindowedInflate.cmake) verifies source hashes
+before adding hooks to a private copy of libdeflate 1.27. A file worker
+refills a 256 KiB input buffer, keeping any unread bytes and room to rewind
+one prefetched word. The 256 KiB output buffer retains the most recent
+32 KiB for Deflate back-references. The decoder checks distances, the
+exact compressed length, expanded size and CRC. Only the first 64 decoded
+bytes are retained for the per-resource signature checks. With four workers
+the input and output buffers together take up to 2 MiB per validation,
+excluding decoder state, threads, reports and other work.
+
+On failure EPUBLint reads the entry through its ordinary path to produce
+the same diagnostic in the same place. System libraries, unrecognized
+decoder sources and builds with `-DEPUBLINT_WINDOWED_INFLATE=OFF` use the
+ordinary path throughout. The [decoder tests](../tests/window.cpp) call the
+adapter directly, so fallback cannot mask a broken optimization.
+
 ## Processing limits
 
 These are implementation limits for a single check. A file can exceed one

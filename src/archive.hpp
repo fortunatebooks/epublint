@@ -2,6 +2,7 @@
 #include "common.hpp"
 #include <cstdio>
 #include <functional>
+#include <mutex>
 
 struct libdeflate_decompressor;
 
@@ -18,9 +19,13 @@ class Scratch {
 
 class Input {
     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, &std::fclose};
+#ifdef _WIN32
+    std::mutex cursor_;
+    u64 position_ = 0;
+#endif
     Scratch small_;
     View data_;
-    u64 length_ = 0, position_ = 0;
+    u64 length_ = 0;
 
   public:
     explicit Input(const char* path);
@@ -31,6 +36,10 @@ class Input {
 
     // Valid until scratch is reused. For memory input this directly borrows the caller's bytes.
     View read(u64 offset, size_t length, Scratch& scratch);
+
+    View borrowed() const { return data_; }
+
+    void read_at(u64 offset, size_t length, void* target);
 };
 
 struct Entry {
@@ -42,12 +51,19 @@ struct Entry {
     bool directory() const { return path.ends_with('/'); }
 };
 
+struct BinaryScan {
+    const Entry* entry;
+    std::array<unsigned char, 64> prefix{};
+    bool verified = false;
+};
+
 class Archive {
     Input& file_;
     Log& log_;
     Map<u32> index_;
     std::vector<Entry> entries_;
     Scratch compressed_, plain_, header_;
+    u64 expanded_ = 0;
 
     struct ReleaseDecoder {
         void operator()(libdeflate_decompressor* p) const noexcept;
@@ -64,7 +80,10 @@ class Archive {
 
     const std::vector<Entry>& entries() const { return entries_; }
 
+    u64 expanded_size() const { return expanded_; }
+
     const Entry* find(View path) const;
+    void scan_binaries(std::span<BinaryScan> scans, const std::function<void()>& leading);
     // Each callback consumes immutable bytes before the next read reuses storage.
     using Consumer = std::function<void(View)>;
     View packed(const Entry& e);

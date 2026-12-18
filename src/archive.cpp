@@ -6,6 +6,10 @@
 #include <cstring>
 #include <filesystem>
 #include <numeric>
+#ifndef _WIN32
+#include <cerrno>
+#include <unistd.h>
+#endif
 
 namespace lint {
 namespace {
@@ -151,19 +155,32 @@ View Input::read(u64 offset, size_t length, Scratch& scratch) {
     bounds(offset, length, length_);
     if (!file_) return data_.substr(size_t(offset), length);
     if (!length) return {};
-    if (offset != position_) {
-#ifdef _WIN32
-        if (_fseeki64(file_.get(), static_cast<__int64>(offset), SEEK_SET))
-#else
-        if (fseeko(file_.get(), static_cast<off_t>(offset), SEEK_SET))
-#endif
-            throw Stop{"LINT-002", "Cannot seek in the input file."};
-    }
     auto out = scratch.acquire(length);
+    read_at(offset, length, out);
+    return View(out, length);
+}
+
+void Input::read_at(u64 offset, size_t length, void* out) {
+#ifdef _WIN32
+    std::lock_guard lock(cursor_);
+    const auto previous = position_;
+    position_ = std::numeric_limits<u64>::max();
+    if (offset != previous && _fseeki64(file_.get(), static_cast<__int64>(offset), SEEK_SET))
+        throw Stop{"LINT-002", "Cannot seek in the input file."};
     if (std::fread(out, 1, length, file_.get()) != length)
         throw Stop{"LINT-002", "Short read. The input may have changed during validation."};
     position_ = offset + length;
-    return View(out, length);
+#else
+    auto fd = fileno(file_.get());
+    size_t done = 0;
+    while (done < length) {
+        auto n =
+            pread(fd, static_cast<char*>(out) + done, length - done, static_cast<off_t>(offset + done));
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) throw Stop{"LINT-002", "Short read. The input may have changed during validation."};
+        done += size_t(n);
+    }
+#endif
 }
 
 Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
@@ -254,6 +271,7 @@ void Archive::directory() {
                             uint16_t(flags), uint16_t(method)});
         dir.remove_prefix(46 + names + extras + comments);
     }
+    expanded_ = total;
     if (!dir.empty()) bad("Trailing data in ZIP directory.");
     // Only collect the sorted views when the archive explicitly lists directories.
     // One prefix search per directory keeps a directory-heavy ZIP subquadratic.

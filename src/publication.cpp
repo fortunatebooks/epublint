@@ -111,7 +111,7 @@ struct Publication {
 
     Publication(Archive& z, Report& r, Cache* cache) : zip(z), report(r), previous(cache) {}
 
-    void analyze(const Item& item, bool v3, Summary& doc, std::optional<View> packed) {
+    void analyze(const Item& item, bool v3, Summary& doc, std::optional<View> packed, View prefix) {
         auto& entry = *item.entry;
         Context c{doc, item.path};
         if (item.type == css) {
@@ -129,6 +129,8 @@ struct Publication {
             if (!combined.empty()) check_css(doc, item.path, combined);
         } else if (xml_type(item.type)) {
             read_content(zip, xml, item, v3, doc, packed);
+        } else if (!prefix.empty()) {
+            check_binary(c, item.type, prefix, entry.size);
         } else {
             std::string header;
             zip.consume(
@@ -141,7 +143,7 @@ struct Publication {
         }
     }
 
-    std::shared_ptr<const Summary> summary(const Item& item, bool v3) {
+    std::shared_ptr<const Summary> summary(const Item& item, bool v3, View prefix) {
         const auto& e = *item.entry;
         bool nav = (item.properties & Nav) != 0;
         // Byte identity is stronger than a ZIP CRC or modification time. The
@@ -165,7 +167,7 @@ struct Publication {
         }
         auto doc = std::make_shared<Summary>();
         doc->v3 = v3;
-        analyze(item, v3, *doc, packed);
+        analyze(item, v3, *doc, packed, prefix);
         if (!doc->issues.empty())
             report.take_issues(*doc);
         else if (eligible)
@@ -181,9 +183,31 @@ struct Publication {
         if (next.resources.emplace(item.path, std::move(resource)).second) next.bytes += charge;
     }
 
-    void process(Package& book) {
+#ifdef EPUBLINT_WINDOWED_INFLATE
+    // Scans only collect bytes and verify integrity. All diagnostics, including
+    // any decompression failures, are still issued in original manifest order.
+    std::vector<BinaryScan> prepare(Package& book, size_t& first) {
+        std::vector<BinaryScan> scans;
+        if (zip.expanded_size() < 4 * MiB || ocf.roots.size() != 1) return scans;
+        for (const auto& item : book.items) {
+            if (item.remote || item.type == css || xml_type(item.type)) continue;
+            auto e = zip.find(item.path);
+            if (!e || e->method != 8 || e->size < 64 * KiB || (previous && e->packed <= 512 * KiB) ||
+                item.path == book.path || item.path.starts_with("META-INF/") || item.path == "mimetype" ||
+                book.find(item.path) != &item || ocf.obfuscated.contains(item.path) ||
+                ocf.encrypted.contains(item.path))
+                continue;
+            if (scans.empty()) first = size_t(&item - book.items.data());
+            scans.push_back({e});
+        }
+        return scans;
+    }
+#endif
+
+    void process_items(Package& book, std::span<Item> items, std::span<const BinaryScan> scans = {}) {
         Context pkg{report, book.path};
-        for (auto& item : book.items) {
+        size_t next_scan = 0;
+        for (auto& item : items) {
             if (item.remote) {
                 if (item.order != missing || !book.v3 || item.type == xhtml)
                     pkg.err("RSC-006", "Spine and EPUB 2 resources must be local.", item.pos);
@@ -212,10 +236,31 @@ struct Publication {
                 zip.consume(*item.entry, [](View) {});
                 continue;
             }
-            item.doc = summary(item, book.v3);
+            View prefix;
+            if (next_scan < scans.size() && scans[next_scan].entry == item.entry) {
+                const auto& scan = scans[next_scan++];
+                if (scan.verified)
+                    prefix = View(reinterpret_cast<const char*>(scan.prefix.data()), scan.prefix.size());
+            }
+            item.doc = summary(item, book.v3, prefix);
             auto cost = item.doc->cost;
             budget.charge(cost.bytes, cost.records);
         }
+    }
+
+    void process(Package& book) {
+#ifdef EPUBLINT_WINDOWED_INFLATE
+        size_t first = 0;
+        auto scans = prepare(book, first);
+        auto items = std::span(book.items);
+        if (!scans.empty()) {
+            zip.scan_binaries(scans, [&] { process_items(book, items.first(first)); });
+        }
+        process_items(book, items.subspan(first), scans);
+#else
+        process_items(book, book.items);
+#endif
+        Context pkg{report, book.path};
         for (const auto& link : book.links) {
             auto target = book.find(link.path);
             if (link.guide) {

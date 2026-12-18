@@ -128,8 +128,10 @@ The [C header](../include/epublint/epublint.h) defines ABI version 1. Check
   need to keep before `epublint_report_free`. Never free a borrowed string.
   The C++ wrapper owns the handles and throws on allocation failure.
 * Each session and report supports one caller at a time. Stateless calls and
-  separate sessions can run concurrently. There are no library background
-  threads. The caller chooses the executor.
+  separate sessions can run concurrently. The bundled decoder can use up to
+  three extra threads across concurrent calls for large binary assets. Each
+  call joins its helpers before returning. Use `-DEPUBLINT_WINDOWED_INFLATE=OFF`
+  to keep each library validation on the calling thread.
 
 ## Use the Rust binding
 
