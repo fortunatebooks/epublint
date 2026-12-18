@@ -67,7 +67,13 @@ def assemble(stage, dest, platform):
         copy(ROOT / name, dest / name)
     for name in ("include/epublint/epublint.h", "include/epublint/epublint.hpp"):
         copy(stage / name, sdk / name)
-    for name in ("examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
+    # Release builds install one configuration in lib. Keep this list
+    # explicit so build caches and local CMake settings stay out of the SDK.
+    for config in ("epublintConfig.cmake", "epublintConfigVersion.cmake",
+                   "epublintTargets.cmake", "epublintTargets-release.cmake"):
+        relative = Path("lib/cmake/epublint") / config
+        copy(stage / relative, sdk / relative)
+    for name in ("examples/CMakeLists.txt", "examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
                  "bindings/rust/epublint.rs", "bindings/python/epublint/__init__.py",
                  "bindings/python/README.md", "docs/embedding.md", "schema/report-v1.schema.json",
                  "docs/report.md", "docs/validation.md", "docs/accessibility.md"):
@@ -106,12 +112,13 @@ Use quotes around paths with spaces. Validation runs locally.
     {command} "My Book.epub"
     {command} --help
 
-An error means a check failed. A fatal finding means checking could
-not finish. This early release checks a subset of EPUB rules. Use
-EPUBCheck for final conformance checks.
+If you see "check incomplete", part of the book could not be checked.
+Read the findings before publishing, even if the error count is zero.
+Use EPUBCheck for final conformance checks.
 
-The executable works by itself. The sdk folder is for developers who
-want the native library, C and C++ headers, Rust and Python bindings and examples.
+The executable works by itself. The sdk folder includes C and C++ headers,
+a shared library, a CMake package, Python and Rust bindings and examples.
+See sdk/docs/embedding.md for instructions.
 
 https://github.com/fortunatebooks/epublint
 """
@@ -121,18 +128,36 @@ https://github.com/fortunatebooks/epublint
     return library, version
 
 
+def test_sdk(dest, platform):
+    # Build from the copy that will go in the archive. A stale install
+    # prefix, a missing import library or the wrong DLL name will fail here.
+    with tempfile.TemporaryDirectory() as tmp:
+        build = Path(tmp) / "example build"
+        config = ["cmake", "-S", dest / "sdk/examples", "-B", build,
+                  "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF"]
+        if sys.platform == "win32":
+            config.extend(["-A", "ARM64" if platform == "windows-arm64" else "x64"])
+        subprocess.run(config, check=True)
+        subprocess.run(["cmake", "--build", build, "--config", "Release", "--parallel", "1"], check=True)
+        subprocess.run(["ctest", "--test-dir", build, "-C", "Release", "--no-tests=error",
+                        "--output-on-failure"], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("platform", choices=("linux-x64", "linux-arm64", "macos-universal",
                                              "windows-x64", "windows-arm64"))
     parser.add_argument("--stage", type=Path, default=Path("stage"))
     parser.add_argument("--output", type=Path, default=Path("out"))
+    parser.add_argument("--test-sdk", action="store_true", help="Build and run both packaged CMake examples")
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     base = args.output / ("epublint-" + args.platform)
     with tempfile.TemporaryDirectory() as work:
         dest = Path(work) / "epublint"
         library, version = assemble(args.stage.resolve(), dest, args.platform)
+        if args.test_sdk:
+            test_sdk(dest, args.platform)
         test_wheel(wheel(args.output, library, args.platform, version))
         if args.platform.startswith("linux"):
             deb(args.output, dest, args.platform, version)

@@ -227,7 +227,9 @@ Use the graph as a navigation aid. Always submit the whole snapshot.
 The library keeps summaries in memory for a single session. The optional
 [Python experiment in the source checkout](https://github.com/fortunatebooks/epublint/blob/main/tools/recheck.py) tries a different approach across
 process restarts. It remembers up to 512 fingerprints of entirely clean
-EPUBs of up to 32 MiB. It runs default checks on the exact bytes hashed
+EPUBs of up to 32 MiB. A reusable result needs a v1 report with
+`validation.complete` set to true, a zero status and no findings. Reports
+from libraries older than 0.9 are always rechecked. It runs default checks on the exact bytes hashed
 and keys the result on the engine binary and platform as well. Even a
 one-byte edit requires a new validation. It stores no titles, paths,
 messages or book bytes. A fingerprint can still reveal whether someone has
@@ -246,6 +248,31 @@ the file. This is an advisory editor shortcut. A hit returns
 always run the validator directly.
 
 ## Link C or C++
+
+### Use the prebuilt SDK
+
+Starting with 1.0, there's a CMake package in each [native download](downloads.md#use-the-native-executable). Extract the archive, open a terminal in the directory containing `sample.epub`, then build the examples with CMake 3.24 or later and a C and C++ compiler.
+
+```sh
+cmake -S sdk/examples -B example-build -DCMAKE_BUILD_TYPE=Release
+cmake --build example-build --config Release
+ctest --test-dir example-build -C Release --output-on-failure
+```
+
+This builds two small programs against the shared library. The tests run both on the bundled synthetic book. On Windows, choose a matching compiler architecture in the first command, for example `-A ARM64` with Visual Studio and the Arm64 download.
+
+To link your own program, add the following to your project's `CMakeLists.txt` after creating your target. Substitute its name for `my_editor`.
+
+```cmake
+find_package(epublint 1 CONFIG REQUIRED)
+target_link_libraries(my_editor PRIVATE epublint::epublint_shared)
+```
+
+Set `-DCMAKE_PREFIX_PATH=/absolute/path/to/sdk` when configuring your project. The imported target supplies the header directory and Windows import definition. A C program can include `<epublint/epublint.h>` without enabling C++. For the C++ wrapper, set `target_compile_features(my_editor PRIVATE cxx_std_23)`.
+
+When distributing the app, include the library and licenses. On Windows put the DLL next to the executable. On macOS and Linux, keep the library's versioned name and set the runtime search path for your application bundle or install directory. Try running it somewhere the original SDK is unavailable. The [example project](../examples/CMakeLists.txt) shows the Windows copy step.
+
+### Build from source
 
 As a CMake subproject the default target builds the static library and its link
 dependencies. The CLI, examples, tests and shared library are opt-in for this use.
@@ -337,7 +364,7 @@ libraries. Each one gets a good book, a broken link, a truncated file
 and a missing file. From the source tree on macOS, for example,
 
 ```sh
-python3 tools/check_abi.py older/epublint/sdk build/libepublint.dylib --version 0.9.0
+python3 tools/check_abi.py older/epublint/sdk build/libepublint.dylib --version 1.0.0
 ```
 
 On Linux use `build/libepublint.so`. Set `--version` to the new library

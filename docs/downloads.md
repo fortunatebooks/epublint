@@ -20,6 +20,10 @@ For Python, Node, VS Code or GitHub Actions see [integrations](integrations.md).
    leaves your EPUB unchanged. To keep a copy of the findings, choose
    **Save JSON report**. Reports can contain filenames, IDs and attribute values.
 
+**Check incomplete** means the validator couldn't finish every selected
+check. An encrypted chapter, for example, can cause this even if the rest
+of the book has no errors. Fix the problem shown, then try a fresh export.
+
 ![EPUBLint showing the missing link target in its built-in sample](browser-report.png)
 
 The HTML file includes the compiled validator, styles, example and licenses.
@@ -37,6 +41,8 @@ batch work or an editor integration, use a native download.
 
 All native archives include the command-line program, a tiny original
 `sample.epub`, a quick start, licenses and a developer `sdk` folder.
+The [CMake example](embedding.md#use-the-prebuilt-sdk) shows how to use
+the library without rebuilding it.
 You can move the program on its own. When redistributing it, include the
 license and third-party notices.
 

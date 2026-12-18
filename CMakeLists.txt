@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(epublint VERSION 0.9.0 LANGUAGES C CXX)
+project(epublint VERSION 1.0.0 LANGUAGES C CXX)
 include(GNUInstallDirs)
 option(EPUBLINT_WINDOWED_INFLATE "Stream large XML and binary resources with bundled libdeflate" ON)
 option(EPUBLINT_SYSTEM_DEPS "Use locally installed libraries" OFF)
@@ -55,7 +55,17 @@ if(EPUBLINT_BUILD_SHARED)
   target_compile_definitions(epublint_shared INTERFACE EPUBLINT_DLL)
   set_target_properties(epublint_shared PROPERTIES OUTPUT_NAME epublint
     ARCHIVE_OUTPUT_NAME epublint_import VERSION ${PROJECT_VERSION} SOVERSION 1)
-  install(TARGETS epublint_shared)
+  include(CMakePackageConfigHelpers)
+  set(epublint_config_dir "${CMAKE_INSTALL_LIBDIR}/cmake/epublint")
+  configure_package_config_file(cmake/epublintConfig.cmake.in
+    "${CMAKE_CURRENT_BINARY_DIR}/epublintConfig.cmake"
+    INSTALL_DESTINATION "${epublint_config_dir}")
+  write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/epublintConfigVersion.cmake"
+    VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+  install(TARGETS epublint_shared EXPORT epublintTargets)
+  install(EXPORT epublintTargets NAMESPACE epublint:: DESTINATION "${epublint_config_dir}")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/epublintConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/epublintConfigVersion.cmake" DESTINATION "${epublint_config_dir}")
   install(DIRECTORY include/epublint DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
 endif()
 if(EPUBLINT_BUILD_WEB)
