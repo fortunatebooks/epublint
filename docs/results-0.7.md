@@ -36,6 +36,8 @@ The same fragment can pass in one book and fail in another. These examples use t
 | Add a `section` around a heading | Fail | Pass |
 | Include an empty `dc:subject` | Pass | Fail |
 
+EPUBCheck 5.4.0 and EPUBLint agreed on all 24 verdicts and the sets of diagnostic IDs and severities. They rejected ten of the examples. The counts agreed in 23 cases. For the EPUB 2 example with a `section`, EPUBCheck reported one more `RSC-005`.
+
 The [HTML rules for obsolete features](https://html.spec.whatwg.org/multipage/obsolete.html) help explain the difference for `param` and `acronym`. Use `abbr` for an abbreviation in either version.
 
 ## The original 732 inputs

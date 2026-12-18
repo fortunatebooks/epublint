@@ -222,11 +222,16 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
         metadata("META-INF/metadata.xml", false);
         if (!ocf.mapping.empty()) metadata(ocf.mapping, true);
     }
+    // A hash table's iteration order differs between standard libraries.
+    // Sort only missing names so the diagnostic sample is reproducible.
+    std::vector<View> missing_files;
     for (const auto* resources : {&ocf.encrypted, &ocf.obfuscated})
         for (const auto& target : *resources)
-            if (!archive.find(target))
-                Context{log, "META-INF/encryption.xml"}.err("RSC-007", "Missing encrypted resource " +
-                                                                           quote(target) + ".");
+            if (!archive.find(target)) missing_files.push_back(target);
+    std::sort(missing_files.begin(), missing_files.end());
+    for (const auto target : missing_files)
+        Context{log, "META-INF/encryption.xml"}.err("RSC-007",
+                                                    "Missing encrypted resource " + quote(target) + ".");
     return ocf;
 }
 } // namespace lint

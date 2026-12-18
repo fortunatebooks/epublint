@@ -102,6 +102,14 @@ class CliTest(unittest.TestCase):
         m = self.check({**book(), "META-INF/encryption.xml": encryption}, "RSC-007")
         self.assertIn("archive root", m["help"])
 
+        # Keep these diagnostics in the same order across standard libraries.
+        line = '<e:CipherData><e:CipherReference URI="EPUB/missing.otf"/></e:CipherData>'
+        many = "".join(line.replace("missing", key) for key in ("zebra", "alpha", "middle"))
+        data = {**book(), "META-INF/encryption.xml": encryption.replace(line, many)}
+        errors = [m["message"] for m in self.all_findings(data) if m["ID"] == "RSC-007"]
+        self.assertEqual(len(errors), 3)
+        self.assertEqual(errors, sorted(errors))
+
     def test_short_excerpt_preserves_line(self):
         line = '\t\t<p>' + 'x' * 110 + '<a href="#strat">Link</a></p>'
         data = changed(book(), CHAPTER, '</body>', '\n' + line + '\n</body>')
