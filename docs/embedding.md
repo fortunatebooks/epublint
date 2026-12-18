@@ -117,7 +117,7 @@ per resource and 16 MiB per validation. The source bytes are never added
 to session summaries by this feature.
 
 C callers can use `epublint_get_detail` with the same report and index as
-`epublint_get`. Missing strings are empty. Reports own the returned strings.
+`epublint_get`. Pass `sizeof(epublint_detail)` as the final argument. Missing strings are empty. Reports own the returned strings.
 
 ## Link C or C++
 

@@ -42,11 +42,13 @@ class ToolingTest(unittest.TestCase):
         self.assertEqual(stats["same_counts_by_severity_and_id"], 0)
 
     def test_gate_on_each_metric(self):
-        rows = [{"epublint": [(2, 1, 0), (1, 2, 0), (20, 3, 0)],
-                 "epubveri": [(4, 4, 0)]}]
+        rows = [{"epublint": [(2, 1, 0, 1), (1, 2, 0, 0), (20, 3, 0, 0)],
+                 "epubveri": [(4, 4, 0, 2)]}]
         stats = benchmark.summarize(rows, [0])
         self.assertEqual(stats["wall_ms"]["epublint"]["median"], 2)
         self.assertEqual(stats["peak_rss_mib"]["epublint"]["median"], 2)
+        self.assertEqual(stats["cpu_ms"]["epublint"]["median"], 0)
+        self.assertNotIn("median_paired_ratio", stats["cpu_ms"])
         report = {"all": stats, "same_verdict": benchmark.summarize(rows, [0])}
         self.assertEqual(benchmark.check_gate(report), [])
         report["same_verdict"]["peak_rss_mib"]["epublint"]["p95"] = 4

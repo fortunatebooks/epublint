@@ -4,7 +4,7 @@ namespace lint {
 Guidance guidance(View code) {
     if (code == "RSC-007" || code == "RSC-001")
         return {
-            "Check the path relative to the file that contains it. Match the spelling and capitalization inside the EPUB.",
+            "Check the path, including capitalization. Resolve relative links from the referring file and META-INF references from the archive root.",
             "https://www.w3.org/TR/epub-33/#sec-container-iri"};
     if (code == "RSC-012")
         return {
@@ -67,18 +67,35 @@ std::string excerpt(View line, size_t center) {
 }
 } // namespace
 
-void suggest(Issue& issue, const Package& book, const Summary* destination, const Archive& zip,
+void suggest(Issue& issue, const Package& book, const Item* destination, Map<std::string>& tips,
              size_t& remaining) {
-    const auto& pool = destination ? destination->ids : book.by_path;
+    const auto& pool = destination ? destination->doc->ids : book.by_path;
     View wanted = destination ? issue.fragment : issue.target;
-    if (wanted.size() > 256 || pool.size() > remaining) return;
+    if (wanted.size() > 256) return;
+    // The graph is per rendition. A target shared by 80 chapters should
+    // produce one search, even if no name in the destination is a good fit.
+    std::string identity = issue.target;
+    identity += '\0';
+    identity += issue.fragment;
+    auto [cached, fresh] = tips.try_emplace(std::move(identity));
+    if (!fresh) {
+        issue.suggestion = cached->second;
+        return;
+    }
+    if (pool.size() > remaining) return;
     remaining -= pool.size();
     View match;
     int best = 3;
     for (const auto& [key, index] : pool) {
         if (key.size() > 256) continue;
-        if (!destination && (book.items[index].remote || !book.items[index].entry || !zip.find(key)))
-            continue;
+        if (destination) {
+            if (key.empty() || std::any_of(key.begin(), key.end(), space) ||
+                ((!book.v3 || destination->type != xhtml) && !ncname(key)))
+                continue;
+        } else {
+            auto entry = book.items[index].entry;
+            if (!entry || entry->directory()) continue;
+        }
         int score = rank(wanted, key);
         if (score < best) {
             match = key;
@@ -86,7 +103,7 @@ void suggest(Issue& issue, const Package& book, const Summary* destination, cons
         } else if (score == best)
             match = {};
     }
-    if (!match.empty()) issue.suggestion = match;
+    if (!match.empty()) issue.suggestion = cached->second = match;
 }
 
 void add_excerpts(Archive& zip, Report& report, const Container& ocf) {
@@ -110,8 +127,10 @@ void add_excerpts(Archive& zip, Report& report, const Container& ocf) {
         auto& path = pending[i]->path;
         while (i < pending.size() && pending[i]->path == path) ++i;
         auto e = zip.find(path);
-        if (!e || e->size > 2 * MiB || e->size > remaining) continue;
-        remaining -= e->size;
+        if (!e) continue;
+        auto charge = std::max(e->size, e->packed);
+        if (charge > 2 * MiB || charge > remaining) continue;
+        remaining -= charge;
         source.clear();
         zip.consume(*e, [&](View part) { source += part; });
         if (source.find('\0') != std::string::npos || !utf8(source)) continue;
@@ -119,7 +138,7 @@ void add_excerpts(Archive& zip, Report& report, const Container& ocf) {
         if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
         u32 number = 1;
         while (start < i && !text.empty()) {
-            auto end = text.find_first_of("\r\n");
+            auto end = text.find_first_of("\r\n\f");
             auto line = text.substr(0, end);
             // Work left to right, even when 1,000 findings share a single
             // minified line. Expat counts Unicode characters, not bytes.

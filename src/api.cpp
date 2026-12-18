@@ -99,8 +99,9 @@ int epublint_get(const epublint_report* report, size_t index, epublint_finding* 
     return 1;
 }
 
-int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out) {
-    if (!report || !out || index >= report->issues.size()) return 0;
+int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out,
+                        size_t out_size) {
+    if (!report || !out || out_size < sizeof(epublint_detail) || index >= report->issues.size()) return 0;
     const auto& i = report->issues[index];
     auto tip = lint::guidance(i.code);
     *out = {i.target.c_str(),  i.fragment.c_str(), i.suggestion.c_str(),

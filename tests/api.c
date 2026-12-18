@@ -22,10 +22,11 @@ int main(void) {
     CHECK(epublint_count(r) == 2 && epublint_get(r, 1, &finding));
     CHECK(strcmp(finding.severity, "FATAL") == 0);
     epublint_detail detail;
-    CHECK(epublint_get_detail(r, 1, &detail));
+    CHECK(epublint_get_detail(r, 1, &detail, sizeof detail));
+    CHECK(!epublint_get_detail(r, 1, &detail, sizeof detail - 1));
     CHECK(!*detail.excerpt && !*detail.suggestion);
-    CHECK(!epublint_get_detail(r, 2, &detail));
-    CHECK(!epublint_get_detail(r, 0, NULL));
+    CHECK(!epublint_get_detail(r, 2, &detail, sizeof detail));
+    CHECK(!epublint_get_detail(r, 0, NULL, sizeof detail));
     CHECK(!epublint_get(r, 2, &finding));
     CHECK(strstr(epublint_json(r), "\"nFatal\":1"));
     epublint_report_free(r);

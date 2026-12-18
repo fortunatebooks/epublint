@@ -33,9 +33,38 @@ Exit 0 for no errors, 1 for findings at error or fatal level, 2 for a tool failu
 )";
 
 std::string safe(std::string_view s) {
-    std::string out(s);
-    for (char& c : out)
-        if (static_cast<unsigned char>(c) < 32 || c == 127) c = '?';
+    // Keep ordinary RTL text intact. Make direction controls and Unicode
+    // line separators visible so book text cannot rearrange the report.
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+        auto c = static_cast<unsigned char>(s[i++]);
+        if (c < 32 || c == 127) {
+            out += '?';
+            continue;
+        }
+        unsigned point = 0;
+        if ((c == 0xc2 || c == 0xd8) && i < s.size()) {
+            auto b = static_cast<unsigned char>(s[i]);
+            if ((c == 0xc2 && b >= 0x80 && b <= 0x9f) || (c == 0xd8 && b == 0x9c)) {
+                point = (c == 0xc2 ? b : 0x61cu);
+                ++i;
+            }
+        } else if (c == 0xe2 && i + 1 < s.size()) {
+            auto b = static_cast<unsigned char>(s[i]);
+            auto d = static_cast<unsigned char>(s[i + 1]);
+            if ((b == 0x80 && (d == 0x8e || d == 0x8f || (d >= 0xa8 && d <= 0xae))) ||
+                (b == 0x81 && d >= 0xa6 && d <= 0xa9)) {
+                point = 0x2000u + ((b & 63u) << 6) + (d & 63u);
+                i += 2;
+            }
+        }
+        if (!point)
+            out += char(c);
+        else {
+            out += "\\u";
+            for (int shift : {12, 8, 4, 0}) out += "0123456789ABCDEF"[(point >> shift) & 15];
+        }
+    }
     return out;
 }
 
@@ -164,7 +193,7 @@ int execute(const Strings& args) {
                         if (f.line) stream << ':' << f.line << ':' << f.column;
                         stream << "  " << safe(f.message) << '\n';
                         epublint_detail detail{};
-                        if (epublint_get_detail(report.get(), j, &detail)) {
+                        if (epublint_get_detail(report.get(), j, &detail, sizeof detail)) {
                             if (*detail.suggestion)
                                 stream << "    Possible " << (*detail.target_id ? "ID" : "archive path")
                                        << "  " << safe(detail.suggestion) << '\n';

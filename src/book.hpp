@@ -170,7 +170,7 @@ struct Cache {
 };
 
 void add_excerpts(Archive& zip, Report& report, const Container& ocf);
-void suggest(Issue& issue, const Package& book, const Summary* destination, const Archive& zip,
+void suggest(Issue& issue, const Package& book, const Item* destination, Map<std::string>& tips,
              size_t& remaining);
 
 void validate(Input& source, Report& report, Cache* cache);

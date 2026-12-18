@@ -14,11 +14,14 @@ async function exercise() {
     const temp = fs.mkdtempSync(path.join(os.tmpdir(), "epublint-browser-"));
     const browser = await browserType.launch();
     try {
-        const context = await browser.newContext({ offline: true, viewport: { width: 1280, height: 850 } });
+        const context = await browser.newContext({ offline: engine !== "webkit", viewport: { width: 1280, height: 850 } });
         const bad = [];
         context.on("request", request => {
             if (!/^(blob|file|data):/.test(request.url())) bad.push(request.url());
         });
+        // WebKit refuses even file: navigation when started offline. Deny
+        // external requests throughout and go offline after the local load.
+        await context.route(/^https?:/, route => route.abort());
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
         page.on("pageerror", error => bad.push(error.message));
@@ -45,6 +48,7 @@ async function exercise() {
         };
 
         await page.goto(pathToFileURL(html).href);
+        if (engine === "webkit") await context.setOffline(true);
         await screenshot("start");
         for (const [button, dialog] of [["help", "about"], ["licenses", "notices"]]) {
             await page.click("#" + button);
@@ -52,6 +56,13 @@ async function exercise() {
             assert.equal(await page.isVisible("#" + dialog), false);
         }
         const demo = fs.readFileSync(html, "utf8").match(/atob\("([A-Za-z0-9+/=]+)"\)/);
+        // Shared targets across renditions can have different candidates.
+        assert.ok(await page.evaluate(() => {
+            const issue = { ID: "RSC-007", severity: "ERROR", targetPath: "A", message: "missing", locations: [] };
+            const suggested = { ...issue, suggestion: "a" };
+            return [[issue, suggested], [suggested, issue]].every(group =>
+                cards(group).length === 1 && !cards(group)[0].querySelector(".suggestion"));
+        }));
         await page.click("#demo");
         await compare(Buffer.from(demo[1], "base64"), "broken-link-sample.epub");
         assert.match(await page.textContent("#issues"), /RSC-012/);

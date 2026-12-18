@@ -27,9 +27,14 @@ function reset(message = "") {
     show("start");
 }
 
+function display(value) {
+    return String(value).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g,
+        ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0").toUpperCase());
+}
+
 function text(tag, value, style) {
     const element = document.createElement(tag);
-    element.textContent = value;
+    element.textContent = display(value);
     if (style) element.className = style;
     return element;
 }
@@ -75,7 +80,7 @@ function finding(items) {
     row.dataset.count = items.length;
     row.append(text("span", label, warning ? "badge warning" : "badge"), text("code", item.ID),
                text("h3", item.message));
-    if (item.suggestion && items.every(other => !other.suggestion || other.suggestion === item.suggestion)) {
+    if (item.suggestion && items.every(other => other.suggestion === item.suggestion)) {
         const tip = text("p", item.targetId ? "Possible ID  " : "Possible archive path  ", "suggestion");
         tip.append(text("code", item.suggestion));
         row.append(tip);
@@ -112,7 +117,7 @@ function present(file, result) {
     report = result;
     const { nFatal, nError, nWarning, messagesTruncated } = report.checker;
     const errors = nFatal + nError;
-    id("filename").textContent = file.name;
+    id("filename").textContent = display(file.name);
     id("errors").textContent = errors;
     id("warnings").textContent = nWarning;
     id("errors-label").textContent = errors === 1 ? "Error" : "Errors";
@@ -139,7 +144,7 @@ function check(files) {
     if (!/\.epub$/i.test(file.name)) return reset("Choose a file with the .epub extension.");
     if (file.size > 256 * 1024 * 1024) return reset("This book exceeds 256 MiB. Use the native version for larger files.");
     reset();
-    id("working").textContent = file.name;
+    id("working").textContent = display(file.name);
     show("busy");
     const fail = () => reset("Could not run the check. Try a current browser with WebAssembly enabled or use the native version.");
     const url = URL.createObjectURL(new Blob([id("engine").textContent], { type: "text/javascript" }));

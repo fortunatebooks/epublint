@@ -64,7 +64,7 @@ typedef struct epublint_finding {
 
 EPUBLINT_API int epublint_get(const epublint_report* report, size_t index, epublint_finding* out);
 
-/* Optional values are empty strings when unavailable. These strings have
+/* Pass sizeof(epublint_detail) for out_size. Optional values are empty strings when unavailable. These strings have
    the same lifetime as epublint_finding. A suggestion is a candidate archive
    path for RSC-007 or an ID without the # for RSC-012, never a replacement URL. */
 typedef struct epublint_detail {
@@ -76,7 +76,8 @@ typedef struct epublint_detail {
     const char* reference;
 } epublint_detail;
 
-EPUBLINT_API int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out);
+EPUBLINT_API int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out,
+                                     size_t out_size);
 EPUBLINT_API uint32_t epublint_cache_hits(const epublint_report* report);
 EPUBLINT_API void epublint_report_free(epublint_report* report);
 

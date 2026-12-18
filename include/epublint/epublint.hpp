@@ -13,13 +13,20 @@ inline Report check(epublint_report* raw) {
     return Report(raw, &epublint_report_free);
 }
 
-inline Report validate(const char* path, epublint_session* session = nullptr, uint32_t flags = 0) {
+inline Report validate(const char* path, epublint_session* session, uint32_t flags) {
     return check(epublint_validate_file_ex(session, path, flags));
 }
 
-inline Report validate(std::span<const std::byte> bytes, epublint_session* session = nullptr,
-                       uint32_t flags = 0) {
+inline Report validate(std::span<const std::byte> bytes, epublint_session* session, uint32_t flags) {
     return check(epublint_validate_bytes_ex(session, bytes.data(), bytes.size(), flags));
+}
+
+inline Report validate(const char* path, epublint_session* session = nullptr) {
+    return validate(path, session, 0);
+}
+
+inline Report validate(std::span<const std::byte> bytes, epublint_session* session = nullptr) {
+    return validate(bytes, session, 0);
 }
 
 inline std::string_view json(const Report& report) {
@@ -37,13 +44,17 @@ class Session {
         if (!handle) throw std::bad_alloc();
     }
 
-    Report validate(const char* path, uint32_t flags = 0) {
+    Report validate(const char* path, uint32_t flags) {
         return epublint::validate(path, handle.get(), flags);
     }
 
-    Report validate(std::span<const std::byte> bytes, uint32_t flags = 0) {
+    Report validate(std::span<const std::byte> bytes, uint32_t flags) {
         return epublint::validate(bytes, handle.get(), flags);
     }
+
+    Report validate(const char* path) { return validate(path, 0); }
+
+    Report validate(std::span<const std::byte> bytes) { return validate(bytes, 0); }
 
     void reset() { epublint_session_reset(handle.get()); }
 };

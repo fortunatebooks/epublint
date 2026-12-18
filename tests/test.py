@@ -72,6 +72,64 @@ class CliTest(unittest.TestCase):
         self.assertEqual(message, json.loads(raw)["messages"][0])
         self.assertIn(text.encode(), self.run_cli("--excerpts", self.path, status=1).stdout)
 
+    def test_suggestions_per_rendition(self):
+        ids = ''.join(f'<span id="name{i}"/>' for i in range(900))
+        links = '<a href="#strat">Link</a>' * 80
+        d = changed(book(), CHAPTER, "</body>", "<p>" + ids + links + "</p></body>")
+        self.path.write_bytes(pack(d))
+        raw = self.run_cli("--incremental", "--json", "-", self.path, self.path, status=1).stdout
+        first, second = raw.splitlines()
+        self.assertEqual(first, second)
+        messages = json.loads(first)["messages"]
+        self.assertEqual([m.get("suggestion") for m in messages], ["start"] * 80)
+
+    def test_suggestion_candidates(self):
+        d = changed(book(), CHAPTER, '</body>', '<p id="char png"><a href="#charpng">A</a></p></body>')
+        self.assertNotIn("suggestion", self.check(d, "RSC-012"))
+        d = changed(book(), CHAPTER, '../style.css', '../folder')
+        d = changed(d, OPF, '</manifest>',
+                    '<item id="folder" href="folder/" media-type="text/css"/></manifest>')
+        d["EPUB/folder/"] = b""
+        self.assertNotIn("suggestion", self.check(d, "RSC-007"))
+        for path in ("caf%E9.xhtml", "bad%00.xhtml", "text/chapter.xhtml#%FF"):
+            d = changed(book(), NAV, "text/chapter.xhtml#start", path)
+            self.assertNotIn("targetPath", self.check(d, "RSC-020"))
+        encryption = ('<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+                      'xmlns:e="http://www.w3.org/2001/04/xmlenc#"><e:EncryptedData>'
+                      '<e:CipherData><e:CipherReference URI="EPUB/missing.otf"/></e:CipherData>'
+                      '</e:EncryptedData></encryption>')
+        m = self.check({**book(), "META-INF/encryption.xml": encryption}, "RSC-007")
+        self.assertIn("archive root", m["help"])
+
+    def test_excerpt_locations_and_limits(self):
+        d = {**book(), STYLE: 'p{color:red}\fp{background:url(nope.png)}\n/* unrelated */'}
+        self.path.write_bytes(pack(d))
+        report = json.loads(self.run_cli("--excerpts", "--json", "-", self.path, status=1).stdout)
+        loc = report["messages"][0]["locations"][0]
+        self.assertEqual((loc["line"], loc["excerpt"]), (2, 'p{background:url(nope.png)}'))
+        from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
+        d = changed(book(), NAV, '#start', '#strat')
+        for size, level in [(2 * 1024**2, 0), (2 * 1024**2 + 1, 6)]:
+            with ZipFile(self.path, "w", ZIP_DEFLATED, compresslevel=level) as z:
+                for name, data in d.items():
+                    if name == NAV:
+                        data += ' ' * (size - len(data.encode()))
+                    z.writestr(name, data, ZIP_STORED if name == "mimetype" else ZIP_DEFLATED)
+            raw = self.run_cli("--excerpts", "--json", "-", self.path, status=1).stdout
+            self.assertIn(b'RSC-012', raw)
+            self.assertNotIn(b'"excerpt"', raw)
+
+    def test_directional_controls(self):
+        data = changed(book(), CHAPTER, '</body>',
+                       '<p id="a\u202egnp.exe">عربي\u2028</p><a href="#a%E2%80%AFgnp.exe">Link</a></body>')
+        self.path.write_bytes(pack(data))
+        human = self.run_cli("--excerpts", self.path, status=1).stdout.decode()
+        self.assertIn("عربي", human)
+        self.assertIn(r"\u202E", human)
+        self.assertIn(r"\u2028", human)
+        self.assertNotIn("\u202e", human)
+        self.assertEqual(self.check(data, "RSC-012")["suggestion"], "a\u202egnp.exe")
+
     def test_unresolved_manifest_paths(self):
         data = changed(book(), OPF, 'href="text/chapter.xhtml"', 'href="../../a.xhtml"')
         data = changed(data, OPF, 'href="nav.xhtml"', 'href="../../b.xhtml"')

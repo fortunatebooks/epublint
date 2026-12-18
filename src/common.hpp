@@ -162,8 +162,8 @@ struct Context {
     Log& log;
     View path;
 
-    void err(const char* code, View message, Pos pos = {}) const {
-        log.add(Severity::error, code, path, pos, message);
+    Issue* err(const char* code, View message, Pos pos = {}) const {
+        return log.add(Severity::error, code, path, pos, message);
     }
 
     void warn(const char* code, View message, Pos pos = {}) const {

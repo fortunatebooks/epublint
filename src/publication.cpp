@@ -370,6 +370,7 @@ void Publication::graph(Package& book) {
     bool scripted = false, dictionary = false, pages = false, breaks = false, index_content = false,
          microdata = false, rdfa = false;
     bool active = book.active_class.empty(), playback = book.playback_class.empty();
+    Map<std::string> tips;
     Map<std::string> overlays;
     for (auto& item : book.items) {
         if (!item.doc || !item.doc->parsed) continue;
@@ -468,11 +469,11 @@ void Publication::graph(Package& book) {
             }
             if (!dest) {
                 if (target.local() && !zip.find(target.path)) {
-                    auto issue = report.add(Severity::error, "RSC-007", item.path, r.pos,
-                                            "Cannot find " + quote(target.path) + " in the EPUB.");
+                    auto issue =
+                        c.err("RSC-007", "Cannot find " + quote(target.path) + " in the EPUB.", r.pos);
                     if (issue && target.path.size() <= 1024) {
                         issue->target = target.path;
-                        suggest(*issue, book, nullptr, zip, suggestion_budget);
+                        suggest(*issue, book, nullptr, tips, suggestion_budget);
                     }
                 } else
                     c.err("RSC-008", "Reference is not in the manifest: " + quote(target.path) + ".",
@@ -543,12 +544,12 @@ void Publication::graph(Package& book) {
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {
                     auto found = dest->doc->ids.find(frag);
                     if (found == dest->doc->ids.end()) {
-                        auto issue = report.add(Severity::error, "RSC-012", item.path, r.pos,
-                                                "No ID " + quote(frag) + " in " + quote(target.path) + ".");
+                        auto issue = c.err(
+                            "RSC-012", "No ID " + quote(frag) + " in " + quote(target.path) + ".", r.pos);
                         if (issue && target.path.size() <= 1024 && frag.size() <= 512) {
                             issue->target = target.path;
                             issue->fragment = frag;
-                            suggest(*issue, book, dest->doc.get(), zip, suggestion_budget);
+                            suggest(*issue, book, dest, tips, suggestion_budget);
                         }
                     } else
                         offset = found->second;

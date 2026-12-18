@@ -38,14 +38,14 @@ def measure(argv):
     rss = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
     if code not in (0, 1) or rss <= 0:
         raise RuntimeError(f"{Path(argv[0]).name} returned {code}, peak RSS {rss} MiB")
-    return elapsed, rss, code
+    return elapsed, rss, code, (usage.ru_utime + usage.ru_stime) * 1000
 
 
 def summarize(rows, indexes):
     report = {"books": len(indexes)}
     if not indexes:
         return report
-    for metric, index in [("wall_ms", 0), ("peak_rss_mib", 1)]:
+    for metric, index in [("wall_ms", 0), ("peak_rss_mib", 1), ("cpu_ms", 3)]:
         group = report[metric] = {}
         paired = []
         for name in ("epublint", "epubveri"):
@@ -59,8 +59,10 @@ def summarize(rows, indexes):
             if index == 0:
                 group[name]["sum"] = sum(values)
         group["epublint_lower"] = sum(a < b for a, b in zip(*paired))
-        group["ratio_of_medians"] = statistics.median(paired[1]) / statistics.median(paired[0])
-        group["median_paired_ratio"] = statistics.median(y / x for x, y in zip(*paired))
+        # Very short runs can fit inside one CPU accounting tick.
+        if min(paired[0]) > 0:
+            group["ratio_of_medians"] = statistics.median(paired[1]) / statistics.median(paired[0])
+            group["median_paired_ratio"] = statistics.median(y / x for x, y in zip(*paired))
     return report
 
 
