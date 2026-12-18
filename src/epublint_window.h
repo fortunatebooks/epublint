@@ -7,6 +7,7 @@ struct epublint_window {
     u32 crc;
     struct epublint_input* source;
     size_t retired;
+    bool mostly_literals;
 };
 
 /* Leave eight bytes before the new cursor. A stored block or end-of-stream

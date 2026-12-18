@@ -108,6 +108,17 @@ int main() {
     for (auto& c : data) c &= 15;
     exercise(decoder.get(), data, 1, Z_HUFFMAN_ONLY);
     exercise(decoder.get(), data, 9, Z_FIXED);
+    // Many eight-bit literals with occasional short or long codes. Vary
+    // their position relative to input refills and the output window.
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = static_cast<unsigned char>(i % 31 == 0 ? 3 : rng() % 240);
+    exercise(decoder.get(), data, 6, Z_HUFFMAN_ONLY);
+    exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);
+    // A fixed block with a mix of single-byte and nine-bit literals, then
+    // a copy of the preceding window that needs back-references.
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = static_cast<unsigned char>(i % 2048 < 1536 ? rng() % 145 : data[i - 1536]);
+    exercise(decoder.get(), data, 9, Z_FIXED);
     for (size_t n : {262145, 262144, 262143, 131072, 65536}) {
         data.assign(n, 42);
         exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);

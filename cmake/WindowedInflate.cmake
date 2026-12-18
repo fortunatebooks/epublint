@@ -63,6 +63,10 @@ function(epublint_windowed_inflate)
         if (!epublint_slide(d->window, out, &out_next, is_final_block))
             return LIBDEFLATE_BAD_DATA;
     }" body "${body}")
+  # The include must be inside the do/while, before consuming the first
+  # lookup. Only the pinned source above has the expected table layout.
+  set(consume "\t\t/*\n\t\t * Consume the bits for the litlen decode table entry.")
+  string(REPLACE "${consume}" "#include \"epublint_literals.inc\"\n${consume}" body "${body}")
   file(CONFIGURE OUTPUT "${dir}/lib/decompress_template.h" CONTENT "${body}" @ONLY)
 
   set_source_files_properties("${src}" TARGET_DIRECTORY libdeflate_static PROPERTIES HEADER_FILE_ONLY ON)
