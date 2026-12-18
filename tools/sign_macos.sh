@@ -34,6 +34,7 @@ PY
 for path in "$app/Contents/MacOS/EPUBLint" "$cli" "$lib"; do
     lipo "$path" -verify_arch arm64 x86_64
 done
+xattr -cr "$app" "$cli" "$lib"
 for path in "$app" "$cli" "$lib"; do
     codesign --force --timestamp --options runtime --sign "$EPUBLINT_IDENTITY" "$path"
     codesign --verify --strict --all-architectures "$path"
@@ -56,7 +57,7 @@ if ticket.get("status") != "Accepted":
 print("Notarization accepted.")
 PY
 xcrun stapler staple "$app"
-ditto -c -k --sequesterRsrc --keepParent "$app" "$zip"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$zip"
 ditto -x -k "$zip" "$work/check"
 result="$work/check/EPUBLint.app"
 codesign --verify --deep --strict --all-architectures "$result"

@@ -15,27 +15,42 @@ function format(issue) {
         issue.help && "  " + display(issue.help)].filter(Boolean).join("\n");
 }
 
-function check(file, accessibility, token) {
-    return new Promise((resolve, reject) => {
-        const worker = new Worker(path.join(__dirname, "check.cjs"), {
-            workerData: { file, accessibility },
-        });
-        const cancel = token.onCancellationRequested(() => {
-            resolve(null);
-            void worker.terminate();
-        });
-        worker.once("message", resolve);
-        worker.once("error", reject);
-        worker.once("exit", () => {
-            cancel.dispose();
-            reject(new Error("The validator stopped before returning a report."));
-        });
-    });
-}
-
 function activate(context) {
     const output = vscode.window.createOutputChannel("EPUBLint");
-    let busy = false;
+    let busy = false, cancelActive = null, disposed = false;
+    context.subscriptions.push({ dispose() {
+        disposed = true;
+        cancelActive?.();
+    } });
+
+    function check(file, accessibility, token) {
+        if (disposed || token.isCancellationRequested) return null;
+        return new Promise((resolve, reject) => {
+            const worker = new Worker(path.join(__dirname, "check.cjs"), {
+                workerData: { file, accessibility },
+            });
+            let response, failure, cancelled = false;
+            cancelActive = () => {
+                if (cancelled) return;
+                cancelled = true;
+                void worker.terminate().catch(() => {});
+            };
+            const cancel = token.onCancellationRequested(cancelActive);
+            worker.once("message", message => { response = message; });
+            worker.once("error", error => { failure = error; });
+            // Wait for the worker to release its Wasm heap before unlocking
+            // the next check, even on cancellation or extension disposal.
+            worker.once("exit", code => {
+                cancel.dispose();
+                cancelActive = null;
+                if (cancelled) resolve(null);
+                else if (failure || code || !response)
+                    reject(failure || new Error("The validator stopped before returning a report."));
+                else resolve(response);
+            });
+        });
+    }
+
     async function run(uri, accessibility) {
         if (busy) return vscode.window.showInformationMessage("EPUBLint is already checking a book.");
         if (!uri) {
@@ -44,7 +59,7 @@ function activate(context) {
             });
             uri = files?.[0];
         }
-        if (!uri || busy) return;
+        if (!uri || busy || disposed) return;
         // A file URI may still name a remote share. Reject both URI hosts
         // and UNC paths before constructing the worker or reading any file.
         if (uri.scheme !== "file" || uri.authority || /^[\\/]{2}/.test(uri.fsPath) ||
@@ -57,7 +72,7 @@ function activate(context) {
                 title: "EPUBLint is checking your book", location: vscode.ProgressLocation.Notification,
                 cancellable: true,
             }, (_, token) => check(uri.fsPath, accessibility, token));
-            if (!result) return;
+            if (!result || disposed) return;
             if (result.error) return vscode.window.showErrorMessage(result.error);
             const { report: { checker, messages }, status } = result;
             const headline = status === 2 ? "Could not check this EPUB" : checker.nFatal ? "Check incomplete" :

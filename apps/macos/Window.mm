@@ -272,7 +272,9 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
         append(out, lead, font(13), quiet(), 14);
     }
     NSString* preferred = NSLocale.preferredLanguages.firstObject;
-    NSString* language = [preferred componentsSeparatedByString:@"-"].firstObject;
+    NSString* language = [[preferred.lowercaseString
+        componentsSeparatedByCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@"-_"]]
+        firstObject];
     epublint_finding f{};
     for (size_t i = 0; epublint_get(_handle, i, &f); ++i) {
         bool warning = !strcmp(f.severity, "WARNING"), question = !strcmp(f.severity, "REVIEW");
@@ -420,7 +422,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (void)startOver:(id)sender {
-    if (_screen == ELWorking) return;
+    if (self.window.attachedSheet || _screen == ELWorking) return;
     _result = nil;
     _text.string = @"";
     _name.stringValue = @"";
@@ -515,6 +517,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
+    if (self.window.attachedSheet || _screen == ELWorking) return NO;
     if (item.action == @selector(selectAll:)) return _screen == ELResults && _text.string.length;
     if (item.action == @selector(choose:)) return self.screen != ELWorking;
     if (item.action == @selector(startOver:)) return self.screen == ELResults;
@@ -533,9 +536,10 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (void)choose:(id)sender {
-    if (self.screen == ELWorking) return;
+    if (self.window.attachedSheet || self.screen == ELWorking) return;
     NSOpenPanel* panel = [NSOpenPanel openPanel];
-    panel.allowedContentTypes = @[ [UTType typeWithFilenameExtension:@"epub"] ];
+    UTType* book = [UTType typeWithFilenameExtension:@"epub"];
+    if (book) panel.allowedContentTypes = @[ book ];
     panel.allowsMultipleSelection = NO;
     panel.canChooseDirectories = NO;
     panel.prompt = @"Check EPUB";
@@ -625,6 +629,14 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
     return _hover ? NSDragOperationCopy : NSDragOperationNone;
 }
 
+- (NSDragOperation)draggingUpdated:(id<NSDraggingInfo>)sender {
+    if (self.window.attachedSheet || _screen == ELWorking) {
+        [self draggingExited:sender];
+        return NSDragOperationNone;
+    }
+    return _hover ? NSDragOperationCopy : NSDragOperationNone;
+}
+
 - (void)draggingExited:(id<NSDraggingInfo>)sender {
     _hover = NO;
     self.needsDisplay = YES;
@@ -632,6 +644,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)sender {
     [self draggingExited:sender];
+    if (self.window.attachedSheet) return NO;
     return [self openURLs:[self files:sender]];
 }
 
@@ -662,7 +675,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (void)copyReport:(id)sender {
-    if (!_result) return;
+    if (self.window.attachedSheet || !_result) return;
     NSPasteboard* board = NSPasteboard.generalPasteboard;
     [board clearContents];
     if ([board setString:self.reportText forType:NSPasteboardTypeString])
@@ -680,7 +693,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (void)save:(BOOL)json {
-    if (!_result) return;
+    if (self.window.attachedSheet || !_result) return;
     NSSavePanel* panel = [NSSavePanel savePanel];
     panel.allowedContentTypes = @[ json ? UTTypeJSON : UTTypePlainText ];
     panel.nameFieldStringValue =

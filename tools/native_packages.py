@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = "https://github.com/fortunatebooks/epublint"
@@ -76,9 +76,15 @@ Description-Content-Type: text/markdown
         for filename, data in files.items():
             digest = urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()
             record.append(f"{filename},sha256={digest},{len(data)}\n")
-            archive.writestr(filename, data)
+            entry = ZipInfo(filename)
+            entry.create_system = 3
+            entry.external_attr = (0o100755 if filename == "epublint/" + name else 0o100644) << 16
+            archive.writestr(entry, data, ZIP_DEFLATED)
         record.append(f"{dist}/RECORD,,\n")
-        archive.writestr(dist + "/RECORD", "".join(record))
+        listing = ZipInfo(dist + "/RECORD")
+        listing.create_system = 3
+        listing.external_attr = 0o100644 << 16
+        archive.writestr(listing, "".join(record), ZIP_DEFLATED)
     return package
 
 
@@ -125,6 +131,11 @@ Depends: libc6 (>= 2.35), libstdc++6 (>= 12), libgcc-s1
 Description: Fast offline EPUB validator
  Check EPUB 2 and EPUB 3 publications and report findings as text or JSON.
 """, encoding="utf-8")
+        for directory in [base, *base.rglob("*")]:
+            if directory.is_dir():
+                directory.chmod(0o755)
+            elif directory != binary:
+                directory.chmod(0o644)
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", base, package], check=True)
         extracted = Path(tmp) / "test"
         subprocess.run(["dpkg-deb", "-x", package, extracted], check=True)

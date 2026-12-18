@@ -32,6 +32,9 @@ async function run() {
     assert.ok(bad.report.messages.some(item => item.ID === "RSC-005" && item.locations[0].excerpt));
     assert.equal(checker.validate(fixture("truncated")).valid, false);
     assert.equal(checker.validate(new Uint8Array()).valid, false);
+    assert.throws(() => checker.validate(archive, true), TypeError);
+    assert.throws(() => checker.validate(archive, []), TypeError);
+    assert.equal(checker.validate(archive, { accessibility: undefined }).valid, true);
     assert.throws(() => checker.validate(archive, { typo: true }), TypeError);
     assert.throws(() => checker.validate(archive, { excerpts: "false" }), TypeError);
     assert.throws(() => checker.validate("book.epub"), TypeError);

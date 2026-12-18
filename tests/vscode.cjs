@@ -5,7 +5,7 @@ const Module = require("node:module");
 const path = require("node:path");
 const folder = path.resolve(process.argv[2]);
 const commands = new Map();
-let lines = [], error = "", onCancel;
+let lines = [], error = "", info = "", onCancel, preCancelled = false;
 const host = {
     window: {
         createOutputChannel: () => ({
@@ -14,11 +14,12 @@ const host = {
             show() {},
         }),
         withProgress: (_, fn) => fn({}, {
+            isCancellationRequested: preCancelled,
             onCancellationRequested: fn => { onCancel = fn; return { dispose() {} }; },
         }),
         showErrorMessage: s => { error = s; },
         showWarningMessage() {},
-        showInformationMessage() {},
+        showInformationMessage(s) { info = s; },
     },
     commands: { registerCommand: (id, fn) => commands.set(id, fn) },
     ProgressLocation: { Notification: 1 },
@@ -28,7 +29,8 @@ Module._load = function(name, ...args) {
     if (name === "vscode") return host;
     return orig.call(this, name, ...args);
 };
-require(folder).activate({ subscriptions: [] });
+const subscriptions = [];
+require(folder).activate({ subscriptions });
 Module._load = orig;
 
 async function run() {
@@ -52,10 +54,21 @@ async function run() {
     }
     const pending = check(file("valid"));
     onCancel();
+    await Promise.resolve();
+    await check(file("invalid"));
+    assert.match(info, /already checking/);
     await pending;
     assert.deepEqual(lines, []);
     await commands.get("epublint.accessibility")(file("valid"));
     assert.match(lines[0], /for review/);
+    preCancelled = true;
+    await check(file("invalid"));
+    assert.deepEqual(lines, []);
+    preCancelled = false;
+    const last = check(file("valid"));
+    subscriptions[0].dispose();
+    await last;
+    assert.deepEqual(lines, []);
 }
 
 run().catch(error => { console.error(error); process.exitCode = 1; });

@@ -18,6 +18,7 @@ function flagsFor(options) {
         throw new TypeError("Pass a validation options object.");
     let flags = 0;
     for (const [key, value] of Object.entries(options)) {
+        if (value === undefined && bits.has(key)) continue;
         if (!bits.has(key) || typeof value !== "boolean") throw new TypeError("Unknown or non-boolean option.");
         if (value) flags |= bits.get(key);
     }

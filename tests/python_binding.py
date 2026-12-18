@@ -5,6 +5,7 @@ from threading import Event
 import copy
 import sys
 import tempfile
+from unittest.mock import patch
 import unittest
 
 from books import CHAPTER, NAV, book, changed, pack
@@ -41,6 +42,12 @@ class PythonAPI(unittest.TestCase):
             session.reset()
             self.assertEqual(session.validate(path).cache_hits, 0)
             self.assertTrue(session.validate_directory(draft).valid)
+            with Validator(library) as other:
+                self.assertIs(other._lib, session._lib)
+            # The UTF-8 chapter after a zero byte must not silently disappear.
+            embedded = dict(data)
+            embedded[CHAPTER] = data[CHAPTER].encode() + b"\0extra"
+            self.assertFalse(session.validate_resources(embedded).valid)
             result = session.validate_resources(data, dependencies=True)
             self.assertTrue(result.valid)
             self.assertIn(CHAPTER, result.report["dependencies"]["paths"])
@@ -74,15 +81,15 @@ class PythonAPI(unittest.TestCase):
                 closing.set()
                 session.close()
 
-            session._lib.epublint_validate_bytes_ex = blocked
-            result = pool.submit(session.validate_bytes, pack(book()))
-            self.assertTrue(entered.wait(5))
-            final = pool.submit(close)
-            self.assertTrue(closing.wait(5))
-            self.assertFalse(final.done())
-            release.set()
-            final.result(timeout=5)
-            self.assertTrue(result.result(timeout=5).valid)
+            with patch.object(session._lib, "epublint_validate_bytes_ex", blocked):
+                result = pool.submit(session.validate_bytes, pack(book()))
+                self.assertTrue(entered.wait(5))
+                final = pool.submit(close)
+                self.assertTrue(closing.wait(5))
+                self.assertFalse(final.done())
+                release.set()
+                final.result(timeout=5)
+                self.assertTrue(result.result(timeout=5).valid)
 
     def test_safety(self):
         with Validator(library) as session:

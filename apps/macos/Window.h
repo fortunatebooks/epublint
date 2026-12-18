@@ -2,7 +2,7 @@
 
 typedef NS_ENUM(NSInteger, ELScreen) { ELStart, ELWorking, ELResults };
 
-@interface ELWindow : NSView <NSDraggingDestination>
+@interface ELWindow : NSView <NSDraggingDestination, NSMenuItemValidation>
 @property(nonatomic, readonly) ELScreen screen;
 @property(nonatomic, readonly) NSString* verdict;
 @property(nonatomic, readonly) NSString* reportText;

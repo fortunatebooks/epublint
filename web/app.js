@@ -6,7 +6,7 @@ for (const [codes, tips] of @TIPS@) {
     for (const code of codes.split(" ")) advice.set(code, tips);
 }
 const language = id("language");
-const preferred = navigator.language.split("-")[0];
+const preferred = navigator.language.split(/[-_]/)[0].toLowerCase();
 if (["de", "es", "fr"].includes(preferred)) language.value = preferred;
 let worker = null;
 let workerUrl = null;

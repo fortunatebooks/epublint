@@ -23,6 +23,17 @@
 @implementation TestDrop
 @end
 
+@interface TestHost : NSWindow
+@property(strong) NSWindow* mockSheet;
+@end
+@implementation TestHost
+
+- (NSWindow*)attachedSheet {
+    return _mockSheet ? _mockSheet : [super attachedSheet];
+}
+
+@end
+
 // Capture validation notices without showing a modal sheet in tests.
 @interface TestWindow : ELWindow
 @property(copy) NSString* notice;
@@ -114,7 +125,7 @@ int main(int argc, char** argv) {
         NSImage* art = [[NSImage alloc] initWithContentsOfFile:[NSString stringWithUTF8String:argv[2]]];
         REQUIRE(art && art.valid);
         NSRect size = NSMakeRect(0, 0, 568, 464);
-        NSWindow* window = [[NSWindow alloc] initWithContentRect:size
+        TestHost* window = [[TestHost alloc] initWithContentRect:size
                                                        styleMask:NSWindowStyleMaskBorderless
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
@@ -150,6 +161,10 @@ int main(int argc, char** argv) {
         REQUIRE(page.screen == ELStart);
         REQUIRE(load(@"The Paper Lantern.epub") == NSDragOperationCopy);
         REQUIRE([page performDragOperation:(id)drop]);
+        NSMenuItem* save = [[NSMenuItem alloc] initWithTitle:@"Save"
+                                                      action:@selector(saveText:)
+                                               keyEquivalent:@"s"];
+        REQUIRE(![page validateMenuItem:save]);
         REQUIRE(page.screen == ELWorking);
         REQUIRE([page draggingEntered:(id)drop] == NSDragOperationNone);
         waitForResult(page);
@@ -157,6 +172,15 @@ int main(int argc, char** argv) {
         REQUIRE([page.reportText containsString:@"RSC-012"] && [page.reportText containsString:@"start"]);
         NSDictionary* report = [NSJSONSerialization JSONObjectWithData:page.reportJSON options:0 error:nil];
         REQUIRE([report[@"checker"][@"nError"] integerValue] == 1);
+        REQUIRE([page validateMenuItem:save]);
+        window.mockSheet = [NSPanel new];
+        REQUIRE(![page validateMenuItem:save]);
+        REQUIRE([page draggingUpdated:(id)drop] == NSDragOperationNone);
+        REQUIRE(![page performDragOperation:(id)drop]);
+        [page startOver:nil];
+        REQUIRE(page.screen == ELResults);
+        window.mockSheet = nil;
+        REQUIRE([page validateMenuItem:save]);
         [page selectAll:nil];
         REQUIRE([window.firstResponder isKindOfClass:NSTextView.class]);
         REQUIRE(((NSTextView*)window.firstResponder).selectedRange.length > 0);

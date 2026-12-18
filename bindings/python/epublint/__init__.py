@@ -34,6 +34,10 @@ class _Resource(_c.Structure):
     _fields_ = [("path", _c.c_char_p), ("data", _c.c_char_p), ("size", _c.c_size_t)]
 
 
+_libraries = {}
+_loader_lock = _Lock()
+
+
 def _load(path):
     if path is None:
         folder = _Path(__file__).resolve().parent
@@ -41,7 +45,14 @@ def _load(path):
         path = next((p for p in candidates if p.is_file()), None)
         if path is None:
             raise FileNotFoundError("Install the platform wheel or pass the native library to Validator().")
-    lib = _c.CDLL(str(_Path(path).resolve(strict=True)))
+    resolved = _Path(path).resolve(strict=True)
+    with _loader_lock:
+        if resolved not in _libraries:
+            _libraries[resolved] = _bind(_c.CDLL(str(resolved)))
+        return _libraries[resolved]
+
+
+def _bind(lib):
     ptr, text, uint, size = _c.c_void_p, _c.c_char_p, _c.c_uint32, _c.c_size_t
 
     def bind(name, result, *args):

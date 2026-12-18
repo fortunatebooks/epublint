@@ -17,7 +17,7 @@
         ],
         "menus": {
             "explorer/context": [
-                { "command": "epublint.validate", "when": "resourceScheme == file && resourceExtname =~ /^\\.epub$/i" }
+                { "command": "epublint.validate", "when": "resourceScheme == file && !explorerResourceIsFolder && resourceExtname =~ /^\\.epub$/i" }
             ]
         }
     }
