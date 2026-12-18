@@ -1,0 +1,30 @@
+name: Build offline browser module
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: emscripten-core/emsdk
+          ref: 5ae2b4675db7bf3f066f9b2c74f6e45837e2c0dd # 7.0.5
+          path: emsdk
+          persist-credentials: false
+      - name: Build and test the WebAssembly validator
+        run: |
+          ./emsdk/emsdk install 7.0.5
+          ./emsdk/emsdk activate 7.0.5
+          source ./emsdk/emsdk_env.sh
+          CMAKE_BUILD_PARALLEL_LEVEL=2 bash tools/web_engine.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-module
+          path: build-web/portable/
+          if-no-files-found: error
+          retention-days: 7
