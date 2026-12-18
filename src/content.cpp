@@ -1,7 +1,6 @@
 #include "book.hpp"
 #include "attributes.hpp"
 #include "semantics.hpp"
-#include <cmath>
 
 namespace lint {
 namespace {
@@ -585,7 +584,7 @@ struct DocumentReader final : Visitor {
 
     void vector_element(QName n, Attrs a, Frame& f) {
         f.tag = n.local == "foreignObject" ? ForeignObject : n.local == "title" ? SvgTitle : Svg;
-        if (media == xhtml) doc.features |= InlineSvg;
+        if (media == xhtml && n.local == "svg") doc.features |= InlineSvg;
         if (depth == 1)
             doc.viewbox = !a.get("viewBox").empty() ||
                           (positive_length(a.get("width")) && positive_length(a.get("height")));

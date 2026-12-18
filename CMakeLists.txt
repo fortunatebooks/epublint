@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(epublint VERSION 0.1.0 LANGUAGES C CXX)
+project(epublint VERSION 0.2.0 LANGUAGES C CXX)
 include(GNUInstallDirs)
 option(EPUBLINT_WINDOWED_INFLATE "Accelerate checks of large binary resources with bundled libdeflate" ON)
 option(EPUBLINT_SYSTEM_DEPS "Use locally installed libraries" OFF)

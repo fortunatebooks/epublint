@@ -208,6 +208,7 @@ struct Publication {
         Context pkg{report, book.path};
         size_t next_scan = 0;
         for (auto& item : items) {
+            if (item.remote && item.path.empty()) continue; // URL error already reported
             if (item.remote) {
                 if (item.order != missing || !book.v3 || item.type == xhtml)
                     pkg.err("RSC-006", "Spine and EPUB 2 resources must be local.", item.pos);
@@ -420,7 +421,12 @@ void Publication::graph(Package& book) {
             }
         for (const auto& r : doc.refs) {
             auto target = resolve_ref(r);
-            if (target.scheme == Scheme::invalid) continue;
+            if (target.scheme == Scheme::invalid) {
+                // An invalid resource URL makes an unused remote-resources
+                // warning unreliable. Keep the URL error at its source.
+                if (!hyperlink(r.role)) actual |= item.properties & Remote;
+                continue;
+            }
             const auto role = r.role;
             if (role == Role::metadata) continue;
             bool link = hyperlink(role);

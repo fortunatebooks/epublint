@@ -353,7 +353,9 @@ struct PackageReader final : Visitor {
                 check_prefix(token);
         });
         auto index = u32(book.items.size());
-        if (!book.by_path.emplace(resource.path, index).second)
+        // A failed resolution has no path. Keep the ID for spine checks, but
+        // never let unrelated failures collide on the empty string.
+        if (target.scheme != Scheme::invalid && !book.by_path.emplace(resource.path, index).second)
             err("OPF-074", "Repeated manifest resource " + quote(resource.path) + ".", pos());
         book.by_id.emplace(key, index);
         budget.charge(resource.path.size() + resource.id.size() + resource.type.size() +

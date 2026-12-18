@@ -37,6 +37,16 @@ class CliTest(unittest.TestCase):
             return next(x for x in issues if x["ID"] == code)
         self.assertEqual(issues, [])
 
+    def test_unresolved_manifest_paths(self):
+        data = changed(book(), OPF, 'href="text/chapter.xhtml"', 'href="../../a.xhtml"')
+        data = changed(data, OPF, 'href="nav.xhtml"', 'href="../../b.xhtml"')
+        self.path.write_bytes(pack(data))
+        report = json.loads(self.run_cli(self.path, "--json", "-", "--quiet", status=1).stdout)
+        codes = [message["ID"] for message in report["messages"]]
+        self.assertEqual(codes.count("RSC-026"), 2)
+        self.assertNotIn("OPF-074", codes)
+        self.assertNotIn("RSC-006", codes)
+
     def test_valid_and_zip64(self):
         for v3 in (False, True):
             self.check(book(v3))
