@@ -39,6 +39,10 @@ inline Report validate_resources(std::span<const epublint_resource> resources,
     return check(epublint_validate_resources(session, resources.data(), resources.size(), flags));
 }
 
+inline bool complete(const Report& report) noexcept {
+    return epublint_complete(report.get()) != 0;
+}
+
 inline std::string_view json(const Report& report) {
     auto s = epublint_json(report.get());
     if (!s) throw std::bad_alloc();

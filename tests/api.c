@@ -19,15 +19,32 @@ int main(void) {
     epublint_session_reset(session);
     epublint_session_free(session);
     CHECK(r && epublint_status(r) == EPUBLINT_INVALID);
+    CHECK(EPUBLINT_ABI_VERSION == 1 && EPUBLINT_REPORT_SCHEMA_VERSION == 1);
+    CHECK(!epublint_complete(r) && !epublint_complete(NULL));
+    CHECK(!strcmp(epublint_check_state(r, "archive"), "partial"));
+    CHECK(!strcmp(epublint_check_state(r, "package"), "skipped"));
+    CHECK(!strcmp(epublint_check_state(r, "accessibility"), "disabled"));
+    CHECK(!epublint_check_state(r, "unknown") && !epublint_check_state(r, NULL));
+    CHECK(!epublint_check_state(NULL, "archive"));
+    epublint_totals counts = {0};
+    CHECK(!epublint_get_totals(NULL, &counts, sizeof counts));
+    CHECK(!epublint_get_totals(r, NULL, sizeof counts));
+    CHECK(!epublint_get_totals(r, &counts, sizeof counts - 1));
+    CHECK(!epublint_get_totals(r, &counts, sizeof counts + 1));
+    CHECK(counts.fatal == 0);
+    CHECK(epublint_get_totals(r, &counts, sizeof counts));
+    CHECK(counts.fatal == 1 && counts.messages_truncated == 0);
     CHECK(epublint_count(r) == 2 && epublint_get(r, 1, &finding));
     CHECK(strcmp(finding.severity, "FATAL") == 0);
     epublint_detail detail;
     CHECK(epublint_get_detail(r, 1, &detail, sizeof detail));
     CHECK(!epublint_get_detail(r, 1, &detail, sizeof detail - 1));
+
     struct {
         epublint_detail d;
         const char* extra;
     } larger;
+
     CHECK(!epublint_get_detail(r, 1, &larger.d, sizeof larger));
     CHECK(!*detail.excerpt && !*detail.suggestion);
     CHECK(!epublint_get_detail(r, 2, &detail, sizeof detail));

@@ -24,6 +24,12 @@ jobs:
         run: ctest --test-dir build -C Release --output-on-failure
       - name: Install into a staging folder
         run: cmake --install build --config Release --prefix stage
+      - name: Validate generated reports against the published schema
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m venv build/schema-env
+          build/schema-env/bin/python -m pip install 'jsonschema>=4.18,<5'
+          build/schema-env/bin/python tests/report.py build/epublint --require-schema
       - name: Link the Rust example to the installed C ABI
         shell: bash
         run: |

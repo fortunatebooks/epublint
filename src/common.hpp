@@ -210,7 +210,57 @@ struct Dependencies {
     void finish();
 };
 
+enum class Check : unsigned char {
+    archive,
+    container,
+    package,
+    documents,
+    stylesheets,
+    media,
+    references,
+    accessibility,
+    count
+};
+
+// A group can run across several renditions. A later success never clears
+// an earlier failure. If execution unwinds, open groups remain partial.
+class Coverage {
+    enum class State : unsigned char { skipped, running, complete, partial, disabled, not_applicable };
+    std::array<State, size_t(Check::count)> states{};
+
+    State& at(Check check) { return states[size_t(check)]; }
+
+  public:
+    u32 remote = 0, obfuscated = 0;
+
+    void configure(bool loose, bool audit) {
+        if (loose) at(Check::archive) = State::not_applicable;
+        if (!audit) at(Check::accessibility) = State::disabled;
+    }
+
+    void start(Check check) {
+        if (at(check) == State::skipped) at(check) = State::running;
+    }
+
+    void interrupt(Check check) {
+        if (at(check) == State::running) at(check) = State::partial;
+    }
+
+    void finish(Check check) {
+        if (at(check) == State::running) at(check) = State::complete;
+    }
+
+    void finish_book();
+    bool complete() const;
+    const char* lookup(View name) const;
+    void append(std::string& out, int status, bool finished) const;
+
+  private:
+    const char* label(size_t index) const;
+};
+
 struct Report : Log {
+    Coverage coverage;
     bool failure = false, excerpts = false;
     const char* loose_input = nullptr;
     std::unique_ptr<Dependencies> dependencies;
@@ -222,6 +272,9 @@ struct Report : Log {
     u32 cache_hits = 0;
     std::string serialized;
     int status() const;
+
+    bool complete() const { return !failure && !totals[size_t(Severity::fatal)] && coverage.complete(); }
+
     const char* json();
 };
 

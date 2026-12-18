@@ -18,6 +18,7 @@ extern "C" {
 #endif
 
 #define EPUBLINT_ABI_VERSION 1
+#define EPUBLINT_REPORT_SCHEMA_VERSION 1
 typedef struct epublint_session epublint_session;
 typedef struct epublint_report epublint_report;
 
@@ -78,6 +79,28 @@ EPUBLINT_API int epublint_dependencies_truncated(const epublint_report* report);
 EPUBLINT_API int epublint_status(const epublint_report* report);
 EPUBLINT_API const char* epublint_json(epublint_report* report);
 EPUBLINT_API size_t epublint_count(const epublint_report* report);
+
+/* A completed check can reject a book. A check with no errors can still be
+   incomplete, e.g. if an encrypted chapter could not be examined. The original
+   status codes are independent of coverage. NULL reports are incomplete. */
+EPUBLINT_API int epublint_complete(const epublint_report* report);
+
+/* Names: archive, container, package, documents, stylesheets, media,
+   references, accessibility. Returns a static string ("complete", "partial",
+   "skipped", "disabled", "notApplicable") or NULL for an unknown name,
+   NULL name or NULL report. See docs/report.md for the scope of each check. */
+EPUBLINT_API const char* epublint_check_state(const epublint_report* report, const char* name);
+
+/* Totals include findings omitted from a sampled report. Accessibility
+   errors and warnings are subsets of errors and warnings. Pass sizeof(*out).
+   Returns 0 for NULL arguments or an incorrect size, leaving out untouched. */
+typedef struct epublint_totals {
+    uint64_t fatal, errors, warnings, reviews;
+    uint64_t accessibility_errors, accessibility_warnings;
+    uint32_t messages_truncated;
+} epublint_totals;
+
+EPUBLINT_API int epublint_get_totals(const epublint_report* report, epublint_totals* out, size_t out_size);
 
 typedef struct epublint_finding {
     const char* code;

@@ -232,7 +232,8 @@ int execute(const Strings& args) {
                 if (result == 2 || (!opts.quiet && json != &std::cout)) {
                     auto& stream = result == 2 ? std::cerr : std::cout;
                     stream << safe(path) << ": "
-                           << (result == 0 ? "no errors"
+                           << (result != 2 && !epublint_complete(report.get()) ? "check incomplete"
+                               : result == 0                                   ? "no errors"
                                : result == 1
                                    ? (opts.flags & EPUBLINT_ACCESSIBILITY ? "errors in selected checks"
                                                                           : "invalid")
@@ -242,6 +243,12 @@ int execute(const Strings& args) {
                         stream << "  Unpacked book. Check ZIP integrity after export.\n";
                     if (result != 2 && (opts.flags & EPUBLINT_ACCESSIBILITY))
                         stream << "  Accessibility checks requested. Human review is still needed.\n";
+                    epublint_totals counts{};
+                    if (epublint_get_totals(report.get(), &counts, sizeof counts) &&
+                        counts.messages_truncated)
+                        stream << "  Showing a sample of "
+                               << (counts.fatal + counts.errors + counts.warnings + counts.reviews)
+                               << " findings.\n";
                     epublint_finding f{};
                     for (size_t j = 0; epublint_get(report.get(), j, &f); ++j) {
                         stream << "  " << f.severity << ' ' << f.code;

@@ -25,6 +25,17 @@ truncated = bind("dependencies_truncated", c.c_int, ptr)
 edge = bind("dependency", c.c_int, ptr, c.c_size_t, c.POINTER(c.c_char_p), c.POINTER(c.c_char_p))
 
 
+class Totals(c.Structure):
+    _fields_ = [(name, c.c_uint64) for name in (
+        "nFatal", "nError", "nWarning", "nReview", "nAccessibilityError", "nAccessibilityWarning"
+    )] + [("messagesTruncated", c.c_uint32)]
+
+
+totals = bind("get_totals", c.c_int, ptr, c.POINTER(Totals), c.c_size_t)
+complete = bind("complete", c.c_int, ptr)
+state = bind("check_state", c.c_char_p, ptr, c.c_char_p)
+
+
 def links(report):
     deps = report["dependencies"]
     return [(deps["paths"][a], deps["paths"][b]) for a, b in deps["links"]]
@@ -44,7 +55,17 @@ class EditorTest(unittest.TestCase):
     def read(self, result, expected=None, hits=None):
         self.assertTrue(result)
         try:
+            # The C accessors work before any JSON is allocated.
+            counts = Totals()
+            self.assertEqual(totals(result, c.byref(counts), c.sizeof(counts)), 1)
             report = json.loads(report_json(result))
+            for key, _ in Totals._fields_:
+                self.assertEqual(getattr(counts, key), report["checker"].get(key, 0))
+            outcome = report["validation"]
+            self.assertEqual(outcome["status"], status(result))
+            self.assertEqual(outcome["complete"], bool(complete(result)))
+            for key, val in outcome["checks"].items():
+                self.assertEqual(state(result, key.encode()), val.encode())
             if expected is not None:
                 self.assertEqual(status(result), expected, report["messages"][:2])
             if hits is not None:
@@ -84,6 +105,10 @@ class EditorTest(unittest.TestCase):
                     ]:
                         self.assertEqual(result["checker"].pop("input"), name)
                         self.assertIs(result["checker"].pop("archiveChecked"), False)
+                        coverage = result["validation"]["checks"]
+                        self.assertEqual(coverage["archive"], "notApplicable")
+                        self.assertEqual(archive["validation"]["checks"]["archive"], "complete")
+                        coverage["archive"] = "complete"
                         self.assertEqual(archive, result)
                 for name in data:
                     (self.draft / name).unlink()

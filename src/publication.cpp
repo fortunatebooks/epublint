@@ -233,19 +233,35 @@ struct Publication {
         Context pkg{report, book.path};
         size_t next_scan = 0;
         for (auto& item : items) {
-            if (item.remote && item.path.empty()) continue; // URL error already reported
+            auto& checks = report.coverage;
+            const auto kind = item.type == css      ? Check::stylesheets
+                              : xml_type(item.type) ? Check::documents
+                                                    : Check::media;
+            auto unavailable = [&] {
+                checks.start(kind);
+                checks.interrupt(kind);
+                if (content_type(item.type)) checks.interrupt(Check::accessibility);
+            };
+            if (item.remote && item.path.empty()) {
+                unavailable(); // URL error already reported
+                continue;
+            }
             if (item.remote) {
+                ++checks.remote;
                 if (item.order != missing || !book.v3 || item.type == xhtml)
                     pkg.err("RSC-006", "Spine and EPUB 2 resources must be local.", item.pos);
                 continue;
             }
             item.entry = zip.find(item.path);
             if (!item.entry || item.entry->directory()) {
+                unavailable();
                 pkg.err("RSC-001", "Missing manifest resource " + quote(item.path) + ".", item.pos);
                 continue;
             }
-            if (item.path == book.path || item.path.starts_with("META-INF/") || item.path == "mimetype")
+            if (item.path == book.path || item.path.starts_with("META-INF/") || item.path == "mimetype") {
+                unavailable();
                 continue;
+            }
             if (book.find(item.path) != &item) continue;
             seen.emplace(item.entry);
             if ((work += item.entry->size) > 2048ULL * MiB)
@@ -253,11 +269,13 @@ struct Publication {
             if (ocf.obfuscated.contains(item.path) &&
                 !one_of(item.type, "font/ttf", "font/otf", "font/woff", "font/woff2", "font/collection",
                         "application/font-sfnt", "application/font-woff", "application/vnd.ms-opentype")) {
+                unavailable();
                 pkg.err("PKG-026", "Obfuscation requires a core font media type.", item.pos);
                 if (!zip.unpacked()) zip.consume(*item.entry, [](View) {});
                 continue;
             }
             if (ocf.encrypted.contains(item.path)) {
+                unavailable();
                 pkg.warn("RSC-004", "Encrypted resource could not be examined.", item.pos);
                 if (!zip.unpacked()) zip.consume(*item.entry, [](View) {});
                 continue;
@@ -268,7 +286,14 @@ struct Publication {
                 if (scan.verified)
                     prefix = View(reinterpret_cast<const char*>(scan.prefix.data()), scan.prefix.size());
             }
+            // Standard font obfuscation excludes only the signature check.
+            // The compressed bytes are still verified for archived input.
+            if (ocf.obfuscated.contains(item.path))
+                ++checks.obfuscated;
+            else
+                checks.start(kind);
             item.doc = summary(item, book.v3, prefix);
+            if (!item.doc->parsed || item.doc->decoding_failed) unavailable();
             auto cost = item.doc->cost;
             budget.charge(cost.bytes, cost.records);
         }
@@ -286,6 +311,7 @@ struct Publication {
 #else
         process_items(book, book.items);
 #endif
+        report.coverage.start(Check::references);
         Context pkg{report, book.path};
         if (report.dependencies) {
             for (const auto& item : book.items)
@@ -314,7 +340,11 @@ struct Publication {
     void graph(Package& book);
 
     void run() {
+        auto& checks = report.coverage;
+        checks.start(Check::container);
         ocf = read_container(zip, xml, report);
+        if (ocf.incomplete || ocf.roots.empty()) checks.interrupt(Check::container);
+        checks.finish(Check::container);
         // Shared metadata was consumed even when the XML parser stopped early.
         if (ocf.roots.size() > 1)
             if (auto* entry = zip.find("META-INF/metadata.xml")) seen.insert(entry);
@@ -324,15 +354,21 @@ struct Publication {
         }
         bool any = false, missing_shared_type = false;
         for (const auto& root : ocf.roots) {
+            checks.start(Check::package);
             report.link(container_path, root);
             auto entry = zip.find(root);
             if (!entry) {
+                checks.interrupt(Check::package);
                 Context{report, root}.fatal("OPF-002", "Missing package document.");
                 continue;
             }
             seen.insert(entry);
             Package book;
-            if (!read_package(zip, xml, report, budget, *entry, book)) continue;
+            if (!read_package(zip, xml, report, budget, *entry, book)) {
+                checks.interrupt(Check::package);
+                continue;
+            }
+            if (&root == &ocf.roots.back()) checks.finish(Check::package);
             if (!any && ocf.roots.size() > 1) {
                 Context c{report, container_path};
                 if (!book.v3)
@@ -355,6 +391,7 @@ struct Publication {
             any = true;
             process(book);
         }
+        checks.finish_book();
         if (!zip.unpacked())
             for (const auto& e : zip.entries()) {
                 if (seen.contains(&e) || one_of(e.path, "mimetype", container_path,
@@ -362,6 +399,7 @@ struct Publication {
                     continue;
                 zip.consume(e, [](View) {});
             }
+        checks.finish(Check::archive);
         if (report.excerpts) add_excerpts(zip, report, ocf);
         if (previous) *previous = std::move(next);
     }
@@ -655,6 +693,7 @@ void Publication::graph(Package& book) {
 } // namespace
 
 void validate(Input& source, Report& report, Cache* cache) {
+    report.coverage.start(Check::archive);
     Archive zip(source, report);
     Publication publication(zip, report, cache);
     publication.run();

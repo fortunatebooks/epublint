@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/fortunatebooks/epublint/main/schema/report-v1.schema.json",
+  "title": "EPUBLint report v1",
+  "description": "One report for one input. A batch contains one such JSON object per line. Readers should ignore extra fields.",
+  "type": "object",
+  "required": ["schemaVersion", "checker", "messages", "validation"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "checker": { "$ref": "#/$defs/checker" },
+    "messages": { "type": "array", "items": { "$ref": "#/$defs/message" } },
+    "validation": { "$ref": "#/$defs/validation" },
+    "dependencies": { "$ref": "#/$defs/dependencies" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "validation": { "properties": { "status": { "const": 0 } } } } },
+      "then": { "properties": { "checker": { "properties": { "nError": { "const": 0 }, "nFatal": { "const": 0 } } } } },
+      "else": {
+        "properties": { "checker": { "anyOf": [
+          { "properties": { "nError": { "minimum": 1 } } },
+          { "properties": { "nFatal": { "minimum": 1 } } }
+        ] } }
+      }
+    },
+    {
+      "if": { "properties": { "validation": { "properties": { "complete": { "const": true } } } } },
+      "then": { "properties": { "checker": { "properties": { "nFatal": { "const": 0 } } } } }
+    }
+  ],
+  "$defs": {
+    "count": { "type": "integer", "minimum": 0 },
+    "text": { "type": "string", "minLength": 1 },
+    "checker": {
+      "type": "object",
+      "required": ["checkerName", "checkerVersion", "nFatal", "nError", "nWarning"],
+      "properties": {
+        "checkerName": { "const": "EPUBLint" },
+        "checkerVersion": { "$ref": "#/$defs/text" },
+        "nFatal": { "$ref": "#/$defs/count" },
+        "nError": { "$ref": "#/$defs/count" },
+        "nWarning": { "$ref": "#/$defs/count" },
+        "accessibility": { "const": true },
+        "nReview": { "$ref": "#/$defs/count" },
+        "nAccessibilityError": { "$ref": "#/$defs/count" },
+        "nAccessibilityWarning": { "$ref": "#/$defs/count" },
+        "messagesTruncated": { "const": true },
+        "input": { "enum": ["directory", "resources"] },
+        "archiveChecked": { "const": false }
+      },
+      "dependentRequired": {
+        "accessibility": ["nReview", "nAccessibilityError", "nAccessibilityWarning"],
+        "input": ["archiveChecked"],
+        "archiveChecked": ["input"]
+      }
+    },
+    "message": {
+      "type": "object",
+      "required": ["ID", "severity", "message", "locations"],
+      "properties": {
+        "ID": { "$ref": "#/$defs/text" },
+        "severity": { "enum": ["FATAL", "ERROR", "WARNING", "REVIEW"] },
+        "message": { "$ref": "#/$defs/text" },
+        "help": { "$ref": "#/$defs/text" },
+        "reference": { "$ref": "#/$defs/text" },
+        "targetPath": { "$ref": "#/$defs/text" },
+        "targetId": { "$ref": "#/$defs/text" },
+        "suggestion": { "$ref": "#/$defs/text" },
+        "locations": { "type": "array", "items": { "$ref": "#/$defs/location" } }
+      }
+    },
+    "location": {
+      "type": "object",
+      "required": ["path"],
+      "properties": {
+        "path": { "$ref": "#/$defs/text" },
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 },
+        "excerpt": { "$ref": "#/$defs/text" }
+      }
+    },
+    "state": { "enum": ["complete", "partial", "skipped", "disabled", "notApplicable"] },
+    "validation": {
+      "type": "object",
+      "required": ["status", "complete", "checks"],
+      "properties": {
+        "status": { "enum": [0, 1, 2], "description": "The C return status for this input." },
+        "complete": { "type": "boolean", "description": "All selected, applicable checks finished." },
+        "checks": {
+          "type": "object",
+          "required": ["archive", "container", "package", "documents", "stylesheets", "media", "references", "accessibility"],
+          "properties": {
+            "archive": { "$ref": "#/$defs/state" },
+            "container": { "$ref": "#/$defs/state" },
+            "package": { "$ref": "#/$defs/state" },
+            "documents": { "$ref": "#/$defs/state" },
+            "stylesheets": { "$ref": "#/$defs/state" },
+            "media": { "$ref": "#/$defs/state" },
+            "references": { "$ref": "#/$defs/state" },
+            "accessibility": { "$ref": "#/$defs/state" }
+          }
+        },
+        "excluded": {
+          "type": "object",
+          "required": ["remote", "obfuscated"],
+          "properties": {
+            "remote": { "$ref": "#/$defs/count" },
+            "obfuscated": { "$ref": "#/$defs/count" }
+          }
+        }
+      },
+      "if": { "properties": { "complete": { "const": true } } },
+      "then": {
+        "properties": {
+          "status": { "enum": [0, 1] },
+          "checks": { "additionalProperties": { "not": { "enum": ["partial", "skipped"] } } }
+        }
+      }
+    },
+    "dependencies": {
+      "type": "object",
+      "required": ["paths", "links"],
+      "properties": {
+        "paths": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "links": {
+          "type": "array",
+          "description": "Each pair contains two zero-based indexes into paths, source first.",
+          "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "$ref": "#/$defs/count" } }
+        },
+        "truncated": { "const": true }
+      }
+    }
+  }
+}

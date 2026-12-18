@@ -169,6 +169,80 @@ void Dependencies::finish() {
     links.erase(std::unique(links.begin(), links.end()), links.end());
 }
 
+namespace {
+constexpr View check_names[] = {"archive",     "container", "package",    "documents",
+                                "stylesheets", "media",     "references", "accessibility"};
+static_assert(std::size(check_names) == size_t(Check::count));
+} // namespace
+
+void Coverage::finish_book() {
+    // Only a fully enumerated manifest can establish that no eligible
+    // resource exists. An unread package might have contained more work.
+    const bool all = at(Check::package) == State::complete;
+    if (at(Check::documents) == State::partial || at(Check::stylesheets) == State::partial)
+        interrupt(Check::references);
+    for (auto group :
+         {Check::documents, Check::stylesheets, Check::media, Check::references, Check::accessibility}) {
+        if (!all)
+            interrupt(group);
+        else if (at(group) == State::skipped)
+            at(group) = State::not_applicable;
+        else
+            finish(group);
+    }
+}
+
+bool Coverage::complete() const {
+    for (auto state : states)
+        if (state == State::skipped || state == State::running || state == State::partial) return false;
+    return true;
+}
+
+const char* Coverage::label(size_t index) const {
+    switch (states[index]) {
+    case State::complete:
+        return "complete";
+    case State::running:
+    case State::partial:
+        return "partial";
+    case State::disabled:
+        return "disabled";
+    case State::not_applicable:
+        return "notApplicable";
+    case State::skipped:
+        return "skipped";
+    }
+    return nullptr;
+}
+
+const char* Coverage::lookup(View name) const {
+    for (size_t i = 0; i < states.size(); ++i)
+        if (check_names[i] == name) return label(i);
+    return nullptr;
+}
+
+void Coverage::append(std::string& out, int status, bool finished) const {
+    // These keys and values are fixed literals, never publication data.
+    out += R"(,"schemaVersion":1,"validation":{"status":)";
+    out += std::to_string(status);
+    out += finished ? R"(,"complete":true)" : R"(,"complete":false)";
+    out += R"(,"checks":{)";
+    for (size_t i = 0; i < states.size(); ++i) {
+        if (i) out += ',';
+        out += '"';
+        out += check_names[i];
+        out += R"(":")";
+        out += label(i);
+        out += '"';
+    }
+    out += '}';
+    if (remote || obfuscated) {
+        out += R"(,"excluded":{"remote":)" + std::to_string(remote) + R"(,"obfuscated":)" +
+               std::to_string(obfuscated) + "}";
+    }
+    out += '}';
+}
+
 int Report::status() const {
     if (failure) return 2;
     return totals[0] || totals[1] ? 1 : 0;
@@ -178,7 +252,7 @@ const char* Report::json() {
     if (!serialized.empty()) return serialized.c_str();
     const auto& counts = totals;
     std::string out;
-    out.reserve(200 + issues.size() * 200);
+    out.reserve(512 + issues.size() * 250);
     out += R"({"checker":{"checkerName":"EPUBLint","checkerVersion":"EPUBLint )" EPUBLINT_VERSION;
     out += R"(","nFatal":)" + std::to_string(counts[0]) + R"(,"nError":)" + std::to_string(counts[1]) +
            R"(,"nWarning":)" + std::to_string(counts[2]);
@@ -247,6 +321,7 @@ const char* Report::json() {
         if (dependencies->truncated) out += R"(,"truncated":true)";
         out += '}';
     }
+    coverage.append(out, status(), complete());
     out += '}';
     serialized = std::move(out);
     return serialized.c_str();

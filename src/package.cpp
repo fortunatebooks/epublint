@@ -30,6 +30,7 @@ constexpr std::pair<View, u32> properties[] = {
     {"svg", InlineSvg}, {"remote-resources", Remote}, {"switch", Switch}, {"data-nav", DataNav}};
 
 struct PackageReader final : Visitor {
+    Coverage& coverage;
     Package& book;
     Budget& budget;
     Map<Pos> ids;
@@ -57,7 +58,8 @@ struct PackageReader final : Visitor {
     bool unexpected_text = false;
     bool duration = false, unknown_version = false, has_ncx = false, roll = false;
 
-    PackageReader(Context c, Package& pkg, Budget& b) : Visitor(c, opf, true), book(pkg), budget(b) {}
+    PackageReader(Report& report, Package& pkg, Budget& b)
+        : Visitor({report, pkg.path}, opf, true), coverage(report.coverage), book(pkg), budget(b) {}
 
     void prefixes_in(View s) {
         if (s.empty()) return;
@@ -117,6 +119,7 @@ struct PackageReader final : Visitor {
         }
         book.v3 = v3 = ver != "2.0";
         if (!unknown_version) {
+            coverage.start(Check::accessibility);
             if (v3)
                 unprefixed(a, "package", "version", "unique-identifier", "id", "dir", "prefix");
             else
@@ -620,6 +623,8 @@ struct PackageReader final : Visitor {
 
 void PackageReader::finish() {
     if (unknown_version) return;
+    // Without a manifest there's no publication inventory to inspect.
+    if (!manifest || book.items.empty()) coverage.interrupt(Check::package);
     if (!metadata || !manifest || !spine)
         syntax("A package needs metadata, manifest and spine, in that order.");
     if (!titles || !languages || !identifiers) syntax("Include dc:title, dc:language and dc:identifier.");
@@ -810,12 +815,12 @@ void PackageReader::finish() {
 }
 } // namespace
 
-bool read_package(Archive& zip, Xml& xml, Log& log, Budget& budget, const Entry& e, Package& pkg) {
+bool read_package(Archive& zip, Xml& xml, Report& report, Budget& budget, const Entry& e, Package& pkg) {
     if (e.size > 8 * MiB) limit("Package document exceeds 8 MiB.", e.path);
     pkg.path = e.path;
     // Use the same spelling as the rootfile and resolved local references.
     normalize_path(pkg.path);
-    PackageReader visitor({log, pkg.path}, pkg, budget);
+    PackageReader visitor(report, pkg, budget);
     return xml.parse(zip, e, visitor) && !visitor.unknown_version;
 }
 } // namespace lint

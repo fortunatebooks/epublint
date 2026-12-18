@@ -333,6 +333,7 @@ void check_stylesheet(Summary& doc, View path, View source) {
     std::string converted;
     if (source.starts_with("\xff\xfe") || source.starts_with("\xfe\xff")) {
         if (!from_utf16(source, source.starts_with("\xff\xfe"), converted)) {
+            doc.decoding_failed = true;
             c.err("CSS-004", "Invalid UTF-16 in stylesheet.", end_position(converted));
             return;
         }
@@ -343,6 +344,7 @@ void check_stylesheet(Summary& doc, View path, View source) {
         if (bom) source.remove_prefix(3);
         auto prefix = utf8_prefix(source);
         if (prefix != source.size()) {
+            doc.decoding_failed = true;
             c.err("CSS-004", "Invalid UTF-8 in stylesheet.", end_position(source.substr(0, prefix)));
             return;
         }

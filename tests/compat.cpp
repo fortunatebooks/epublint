@@ -10,6 +10,7 @@ int main() {
     Report (Session::*memory)(Buffer) = &Session::validate;
     Session session;
     auto report = (session.*memory)(Buffer{});
+    if (complete(report)) return 1;
     const epublint_resource draft[] = {{"mimetype", "test", 4}};
     auto unpacked = session.validate_resources(draft, EPUBLINT_DEPENDENCIES);
     if (epublint_status(unpacked.get()) != EPUBLINT_INVALID ||

@@ -72,19 +72,22 @@ struct Control final : Visitor {
                 if (a.get("media-type") != opf) return;
                 auto value = a.get("full-path");
                 if (!value.data()) {
+                    ocf.incomplete = true;
                     err("OPF-016", "Rootfile is missing full-path.", pos());
                     return;
                 }
                 if (trim(value).empty()) {
+                    ocf.incomplete = true;
                     err("OPF-017", "The package path cannot be empty.", pos());
                     return;
                 }
                 if (ocf.roots.size() >= 16 || value.size() > max_token)
                     limit("Too many or oversized rootfiles.");
                 if (value.starts_with('/') || value.find("../") != View::npos ||
-                    value.find('\\') != View::npos)
+                    value.find('\\') != View::npos) {
+                    ocf.incomplete = true;
                     err("RSC-026", "Invalid package path.", pos());
-                else if (std::find(ocf.roots.begin(), ocf.roots.end(), value) != ocf.roots.end())
+                } else if (std::find(ocf.roots.begin(), ocf.roots.end(), value) != ocf.roots.end())
                     syntax("Duplicate package reference.");
                 else {
                     ocf.roots.emplace_back(value);
@@ -204,7 +207,9 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
         if (auto entry = archive.find(path)) {
             if (entry->size > 4 * MiB) limit("OCF control file exceeds 4 MiB.", path);
             Control control({log, path}, ocf, name);
-            if (!xml.parse(archive, *entry, control) && name == "container") {
+            const bool parsed = xml.parse(archive, *entry, control) && !control.wrong_root;
+            if (!parsed) ocf.incomplete = true;
+            if (!parsed && name == "container") {
                 // A partially parsed rootfile list cannot select a rendition.
                 ocf.roots.clear();
                 ocf.mapping.clear();
@@ -219,9 +224,14 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
         auto metadata = [&](View path, bool map) {
             if (auto e = archive.find(path)) {
                 SharedMetadata doc({log, path}, ocf, map);
-                if (xml.parse(archive, *e, doc) && !map && !doc.wrong_root) ocf.metadata = true;
-            } else if (map)
+                if (!xml.parse(archive, *e, doc) || doc.wrong_root)
+                    ocf.incomplete = true;
+                else if (!map)
+                    ocf.metadata = true;
+            } else if (map) {
+                ocf.incomplete = true;
                 Context{log, path}.err("RSC-007", "Missing mapping document.");
+            }
         };
         metadata("META-INF/metadata.xml", false);
         if (!ocf.mapping.empty()) metadata(ocf.mapping, true);

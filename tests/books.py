@@ -54,6 +54,16 @@ def book(v3=True):
     return data
 
 
+def encrypted():
+    """An unreadable chapter declared in encryption.xml, with no DRM payload."""
+    return {**book(), "META-INF/encryption.xml": (
+        '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+        'xmlns:e="http://www.w3.org/2001/04/xmlenc#"><e:EncryptedData>'
+        '<e:EncryptionMethod Algorithm="urn:example"/>'
+        f'<e:CipherData><e:CipherReference URI="{CHAPTER}"/></e:CipherData>'
+        '</e:EncryptedData></encryption>')}
+
+
 def pack(data, *, compress_mime=False, force_zip64=False):
     buffer = BytesIO()
     with ZipFile(buffer, "w", ZIP_DEFLATED) as z:

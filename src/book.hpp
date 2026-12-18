@@ -68,7 +68,7 @@ struct Summary : Log {
     u32 features = 0, toc = 0, page_lists = 0, landmarks = 0, viewports = 0;
     bool page_break = false, dictionary = false, viewbox = false, parsed = true, v3 = true;
     bool index = false, index_entries = false, microdata = false, rdfa = false;
-    bool region = false;
+    bool region = false, decoding_failed = false;
     Budget cost;
 
     void save(std::string& slot, View text) {
@@ -182,11 +182,11 @@ struct Container {
     Set encrypted, obfuscated;
     std::string mapping;
     std::vector<Pos> unqualified;
-    bool edupub = false, metadata = false;
+    bool edupub = false, metadata = false, incomplete = false;
 };
 
 Container read_container(Archive&, Xml&, Log&);
-bool read_package(Archive&, Xml&, Log&, Budget&, const Entry&, Package&);
+bool read_package(Archive&, Xml&, Report&, Budget&, const Entry&, Package&);
 void read_content(Archive&, Xml&, const Item&, bool v3, Summary&, std::optional<View>);
 void check_stylesheet(Summary&, View path, View bytes);
 void check_css(Summary&, View path, View source, Pos start, bool declarations = false);

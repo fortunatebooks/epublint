@@ -18,6 +18,7 @@ epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
         auto result = std::make_unique<epublint_report>();
         try {
             result->loose_input = loose;
+            result->coverage.configure(loose != nullptr, (flags & EPUBLINT_ACCESSIBILITY) != 0);
             if (flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY | EPUBLINT_DEPENDENCIES))
                 throw lint::Stop{"LINT-002", "Unsupported validation flags."};
             result->excerpts = (flags & EPUBLINT_EXCERPTS) != 0;
@@ -38,7 +39,7 @@ epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
             if (session) session->cache = {};
         }
         if (result->dependencies) {
-            if (result->totals[size_t(lint::Severity::fatal)]) result->dependencies->truncated = true;
+            if (!result->complete()) result->dependencies->truncated = true;
             result->dependencies->finish();
         }
         return result.release();
@@ -128,6 +129,27 @@ int epublint_dependencies_truncated(const epublint_report* report) {
 
 int epublint_status(const epublint_report* report) {
     return report ? report->status() : EPUBLINT_FAILURE;
+}
+
+int epublint_complete(const epublint_report* report) {
+    return report && report->complete();
+}
+
+const char* epublint_check_state(const epublint_report* report, const char* name) {
+    return report && name ? report->coverage.lookup(name) : nullptr;
+}
+
+int epublint_get_totals(const epublint_report* report, epublint_totals* out, size_t out_size) {
+    if (!report || !out || out_size != sizeof(*out)) return 0;
+    const auto& n = report->totals;
+    *out = {n[0],
+            n[1],
+            n[2],
+            n[3],
+            report->accessibility_errors,
+            report->accessibility_warnings,
+            report->truncated ? 1u : 0u};
+    return 1;
 }
 
 const char* epublint_json(epublint_report* report) {
