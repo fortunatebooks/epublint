@@ -23,6 +23,7 @@ constexpr auto usage = R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
   --quiet        Suppress the human-readable report.
   --jobs N       Validate up to N books concurrently (default 1, maximum 64).
   --incremental  Reuse summaries across successive versions of one book.
+  --excerpts     Include short source lines (may expose book text in JSON).
   --stats        Print time and reused resource count to standard error.
   --version      Print the version.
   --help         Show this help.
@@ -50,6 +51,7 @@ int error(const char* message) {
 struct Options {
     Strings files;
     std::string json;
+    uint32_t flags = 0;
     unsigned jobs = 1;
     bool quiet = false, incremental = false, stats = false;
 };
@@ -72,6 +74,8 @@ int parse(const Strings& args, Options& o) {
             return 0;
         } else if (a == "--quiet" || a == "-q")
             o.quiet = true;
+        else if (a == "--excerpts")
+            o.flags |= EPUBLINT_EXCERPTS;
         else if (a == "--stats")
             o.stats = true;
         else if (a == "--incremental")
@@ -130,7 +134,8 @@ int execute(const Strings& args) {
             epublint::Report report(nullptr, &epublint_report_free);
             const char* payload = nullptr;
             try {
-                report = session ? session->validate(path.c_str()) : epublint::validate(path.c_str());
+                report = session ? session->validate(path.c_str(), opts.flags)
+                                 : epublint::validate(path.c_str(), nullptr, opts.flags);
                 if (json) payload = epublint_json(report.get());
             } catch (...) {
             }
@@ -158,6 +163,13 @@ int execute(const Strings& args) {
                         if (*f.path) stream << ' ' << safe(f.path);
                         if (f.line) stream << ':' << f.line << ':' << f.column;
                         stream << "  " << safe(f.message) << '\n';
+                        epublint_detail detail{};
+                        if (epublint_get_detail(report.get(), j, &detail)) {
+                            if (*detail.suggestion)
+                                stream << "    Possible " << (*detail.target_id ? "ID" : "archive path")
+                                       << "  " << safe(detail.suggestion) << '\n';
+                            if (*detail.excerpt) stream << "    | " << safe(detail.excerpt) << '\n';
+                        }
                     }
                 }
                 if (opts.stats)

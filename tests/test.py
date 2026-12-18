@@ -37,6 +37,41 @@ class CliTest(unittest.TestCase):
             return next(x for x in issues if x["ID"] == code)
         self.assertEqual(issues, [])
 
+    def test_link_guidance(self):
+        data = changed(book(), NAV, "#start", "#strat")
+        data = changed(data, CHAPTER, "../style.css", "../Style.css")
+        self.path.write_bytes(pack(data))
+        raw = self.run_cli("--json", "-", self.path, status=1).stdout
+        self.assertNotIn(b'"excerpt"', raw)
+        items = {i["ID"]: i for i in json.loads(raw)["messages"]}
+        self.assertEqual(items["RSC-012"]["targetId"], "strat")
+        self.assertEqual(items["RSC-012"]["targetPath"], CHAPTER)
+        self.assertEqual(items["RSC-012"]["suggestion"], "start")
+        self.assertEqual(items["RSC-007"]["suggestion"], STYLE)
+        self.assertTrue(items["RSC-007"]["reference"].startswith("https://www.w3.org/"))
+        self.assertIn("path", items["RSC-007"]["help"])
+        self.assertIn(b"Possible ID", self.run_cli(self.path, status=1).stdout)
+
+        for key in ("stark", "unrelated"):
+            ambiguous = changed(book(), CHAPTER, "</body>", '<p id="stars">B</p></body>')
+            issue = self.check(changed(ambiguous, NAV, "#start", "#" + key), "RSC-012")
+            self.assertNotIn("suggestion", issue)
+
+    def test_excerpts_require_consent(self):
+        text = 'Only visible with consent'
+        line = '<p>' + '本' * 250 + '<a href="#strat">' + text + '</a></p>'
+        data = changed(book(), CHAPTER, '</body>', '\r\n' + line + '\r</body>')
+        self.path.write_bytes(pack(data))
+        raw = self.run_cli("--json", "-", self.path, status=1).stdout
+        self.assertNotIn(text.encode(), raw)
+        details = self.run_cli("--excerpts", "--json", "-", self.path, status=1).stdout
+        message = json.loads(details)["messages"][0]
+        snippet = message["locations"][0].pop("excerpt")
+        self.assertIn(text, snippet)
+        self.assertLessEqual(len(snippet.encode()), 246)
+        self.assertEqual(message, json.loads(raw)["messages"][0])
+        self.assertIn(text.encode(), self.run_cli("--excerpts", self.path, status=1).stdout)
+
     def test_unresolved_manifest_paths(self):
         data = changed(book(), OPF, 'href="text/chapter.xhtml"', 'href="../../a.xhtml"')
         data = changed(data, OPF, 'href="nav.xhtml"', 'href="../../b.xhtml"')

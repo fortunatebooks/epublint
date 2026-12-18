@@ -1,13 +1,6 @@
 "use strict";
 const id = name => document.getElementById(name);
 const filters = [...document.querySelectorAll("[data-filter]")];
-const help = {
-    "RSC-012": "Check the text after # in the link. It must match an id in the target document, including capitalization.",
-    "RSC-007": "Compare the link with the file path in the EPUB. Check spelling, capitalization and relative folders.",
-    "RSC-001": "Check the path in the package manifest and make sure your export includes the file.",
-    "PKG-004": "Try exporting a fresh copy. The archive may be incomplete or damaged.",
-    "PKG-006": "Repackage the EPUB with the mimetype file first, stored without compression.",
-};
 let worker = null;
 let report = null;
 let severity = "all";
@@ -49,26 +42,69 @@ function filter(value) {
     for (const item of id("issues").children) {
         const skip = value !== "all" && item.dataset.type !== value;
         item.hidden = skip || !item.textContent.toLowerCase().includes(query);
-        if (!item.hidden) visible++;
+        if (!item.hidden) {
+            visible += Number(item.dataset.count);
+            const locations = item.querySelector("details");
+            if (locations && query) locations.open = true;
+        }
     }
     id("no-matches").hidden = visible !== 0;
     id("live").textContent = visible + (visible === 1 ? " finding shown" : " findings shown");
 }
 
-function finding(item) {
+function cards(messages) {
+    const groups = new Map();
+    for (const item of messages) {
+        // Use complete targets only. The display string can be shortened, and
+        // the same diagnostic ID can describe unrelated problems.
+        const key = item.targetPath && (item.ID === "RSC-007" || item.ID === "RSC-012")
+            ? JSON.stringify([item.severity, item.ID, item.targetPath, item.targetId])
+            : Symbol();
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    }
+    return [...groups.values()].map(finding);
+}
+
+function finding(items) {
+    const item = items[0];
     const row = document.createElement("li");
     const warning = item.severity === "WARNING";
     const label = warning ? "Warning" : item.severity === "FATAL" ? "Fatal error" : "Error";
     row.dataset.type = warning ? "warnings" : "errors";
+    row.dataset.count = items.length;
     row.append(text("span", label, warning ? "badge warning" : "badge"), text("code", item.ID),
                text("h3", item.message));
-    for (const location of item.locations) {
+    if (item.suggestion && items.every(other => !other.suggestion || other.suggestion === item.suggestion)) {
+        const tip = text("p", item.targetId ? "Possible ID  " : "Possible archive path  ", "suggestion");
+        tip.append(text("code", item.suggestion));
+        row.append(tip);
+    }
+    const locations = items.flatMap(issue => issue.locations);
+    let list = row;
+    if (locations.length > 1) {
+        list = document.createElement("details");
+        list.append(text("summary", locations.length + " locations"));
+        row.append(list);
+    }
+    for (const location of locations) {
         let path = location.path;
         if (location.line) path += " · line " + location.line;
         if (location.column) path += ", column " + location.column;
-        row.append(text("p", path, "location"));
+        list.append(text("p", path, "location"));
+        if (location.excerpt) list.append(text("pre", location.excerpt, "excerpt"));
     }
-    if (help[item.ID]) row.append(text("p", help[item.ID], "tip"));
+    if (item.help) {
+        const tip = text("p", item.help, "tip");
+        if (item.reference) {
+            const link = text("a", "Read the rule ↗");
+            link.href = item.reference;
+            link.target = "_blank";
+            link.rel = "noreferrer";
+            tip.append(" ", link);
+        }
+        row.append(tip);
+    }
     return row;
 }
 
@@ -91,7 +127,7 @@ function present(file, result) {
     id("findings").hidden = !report.messages.length;
     id("truncated").hidden = !messagesTruncated;
     id("search").value = "";
-    id("issues").replaceChildren(...report.messages.map(finding));
+    id("issues").replaceChildren(...cards(report.messages));
     filter("all");
     show("results");
 }
@@ -116,7 +152,9 @@ function check(files) {
             present(file, data);
         };
         current.onerror = current.onmessageerror = () => { if (worker === current) fail(); };
-        current.postMessage(file);
+        const flags = id("excerpts").checked ? 1 : 0;
+        id("excerpts").checked = false;
+        current.postMessage({ file, flags });
     } catch {
         fail();
     } finally {
@@ -140,7 +178,7 @@ for (const button of filters) button.onclick = () => filter(button.dataset.filte
 id("search").oninput = () => filter(severity);
 id("save").onclick = () => {
     if (!report) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }));
+    const url = URL.createObjectURL(new Blob([JSON.stringify(report, (key, value) => key === "excerpt" ? undefined : value, 2)], { type: "application/json" }));
     const link = document.createElement("a");
     link.href = url;
     link.download = id("filename").textContent.replace(/\.epub$/i, "") + ".epublint.json";

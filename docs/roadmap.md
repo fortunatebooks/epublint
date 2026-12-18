@@ -44,6 +44,18 @@ Track which documents depend on a changed resource. Removing an ID in chapter 12
 
 Priorities include signed Windows builds, notarized Mac downloads, Homebrew and WinGet packages, and convenient Python and JavaScript bindings. We'd also like a GitHub Action, an editor extension and translated diagnostics. Stable finding IDs should let integrations work across languages.
 
+## 0.7 — Check more real-world EPUBs
+
+Work through disagreements with EPUBCheck, starting with books that get a different verdict. Keep EPUB 2 and EPUB 3 examples side by side where the rules differ. Make it easy to reproduce the comparison without sharing a manuscript.
+
+## 0.8 — Handle difficult files predictably
+
+Test damaged archives and very large books. Measure memory, work and diagnostic limits. Cover paths that stop early, including the ones that fail before we can open a package.
+
+## 0.9 — Settle the integration contract
+
+Give applications a way to tell which checks ran and whether they finished. Publish the JSON schema, exercise the C ABI with existing clients and document how an integration can handle a newer validator.
+
 ## 1.0 — A release people can depend on
 
 Before calling the project 1.0, we want documented coverage and known differences for each supported EPUB version, a stable C API and JSON contract, and repeatable tests for malformed archives and large publications. A reader should be able to tell which checks ran, which were skipped and whether validation finished.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(epublint VERSION 0.2.0 LANGUAGES C CXX)
+project(epublint VERSION 0.3.0 LANGUAGES C CXX)
 include(GNUInstallDirs)
 option(EPUBLINT_WINDOWED_INFLATE "Accelerate checks of large binary resources with bundled libdeflate" ON)
 option(EPUBLINT_SYSTEM_DEPS "Use locally installed libraries" OFF)
@@ -19,7 +19,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)
 add_library(epublint_core OBJECT
-  src/api.cpp src/archive.cpp src/report.cpp src/semantics.cpp src/url.cpp src/xml.cpp
+  src/api.cpp src/archive.cpp src/report.cpp src/guidance.cpp src/semantics.cpp src/url.cpp src/xml.cpp
   src/container.cpp src/metadata.cpp src/package.cpp src/content.cpp src/css.cpp src/publication.cpp)
 if(EPUBLINT_WINDOWED_INFLATE AND NOT EPUBLINT_SYSTEM_DEPS)
   include(cmake/WindowedInflate.cmake)
@@ -69,7 +69,7 @@ if(EPUBLINT_BUILD_WEB)
     -sMODULARIZE=1 -sEXPORT_NAME=createEpubLint -sENVIRONMENT=worker,node
     -sSINGLE_FILE=1 -sSINGLE_FILE_BINARY_ENCODE=0 -sEMIT_EMSCRIPTEN_LICENSE=1
     -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB -sMAXIMUM_MEMORY=1GB
-    -sEXPORTED_FUNCTIONS=_malloc,_free,_epublint_validate_bytes,_epublint_report_free,_epublint_json,_epublint_status
+    -sEXPORTED_FUNCTIONS=_malloc,_free,_epublint_validate_bytes,_epublint_validate_bytes_ex,_epublint_report_free,_epublint_json,_epublint_status
     -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8)
 endif()
 if(EPUBLINT_BUILD_CLI)

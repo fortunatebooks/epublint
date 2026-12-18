@@ -68,7 +68,7 @@ shape, with illustrative message text and positions.
 {
   "checker": {
     "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.2.0",
+    "checkerVersion": "EPUBLint 0.3.0",
     "nFatal": 0,
     "nError": 1,
     "nWarning": 0
@@ -88,6 +88,36 @@ when details hit the sample limit. A location can have just a path, and
 contain untrusted book text. Compare IDs and severities, since English messages
 can change. Report consumers that use this subset of EPUBCheck JSON can keep
 their parser. Label the checker using `checkerVersion`.
+
+### Help for an editor
+
+A message can include `help` and a `reference` URL. Open a reference only on
+request. For broken links, use the complete `targetPath` and, for missing
+IDs, `targetId` when present. Grouping by the displayed message alone risks
+merging two different paths because long values are shortened for display.
+
+An optional `suggestion` is a name to check. For `RSC-007` it is an archive
+path. For `RSC-012` it is an ID in the target document, without a leading
+`#`. Compute relative URLs and escaping in the editor. Always let the author
+confirm the change. We prefer a unique ASCII case match, then a unique
+one-byte edit or adjacent transposition. The search examines at most 65,536
+candidate entries per book and skips names over 256 bytes.
+
+The original calls still work. Pass `EPUBLINT_EXCERPTS` as the last argument
+to `epublint_validate_file_ex` or `epublint_validate_bytes_ex` to add an
+optional `excerpt` on each location. For the CLI, `--excerpts` affects the
+terminal **and** JSON output. This option may include unpublished text.
+Leave it off for logs. Even without excerpts, messages can quote names and
+attribute values.
+
+The engine rereads only files with sampled source locations. It skips
+encrypted, obfuscated, non-UTF-8 and oversized sources. Each excerpt shows
+up to 240 UTF-8 bytes from one line plus ellipses. Read limits are 2 MiB
+per resource and 16 MiB per validation. The source bytes are never added
+to session summaries by this feature.
+
+C callers can use `epublint_get_detail` with the same report and index as
+`epublint_get`. Missing strings are empty. Reports own the returned strings.
 
 ## Link C or C++
 

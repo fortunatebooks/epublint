@@ -9,10 +9,13 @@ struct epublint_session {
 struct epublint_report : lint::Report {};
 
 namespace {
-template <class F> epublint_report* run(epublint_session* session, F make_input) noexcept {
+template <class F> epublint_report* run(epublint_session* session, uint32_t flags, F make_input) noexcept {
     try {
         auto result = std::make_unique<epublint_report>();
         try {
+            if (flags & ~uint32_t(EPUBLINT_EXCERPTS))
+                throw lint::Stop{"LINT-002", "Unsupported validation flags."};
+            result->excerpts = (flags & EPUBLINT_EXCERPTS) != 0;
             auto source = make_input();
             lint::validate(source, *result, session ? &session->cache : nullptr);
         } catch (const lint::Stop& e) {
@@ -54,11 +57,20 @@ void epublint_session_free(epublint_session* session) {
 }
 
 epublint_report* epublint_validate_file(epublint_session* session, const char* path) {
-    return run(session, [&] { return lint::Input(path); });
+    return epublint_validate_file_ex(session, path, 0);
+}
+
+epublint_report* epublint_validate_file_ex(epublint_session* session, const char* path, uint32_t flags) {
+    return run(session, flags, [&] { return lint::Input(path); });
 }
 
 epublint_report* epublint_validate_bytes(epublint_session* session, const void* data, size_t size) {
-    return run(session, [&] {
+    return epublint_validate_bytes_ex(session, data, size, 0);
+}
+
+epublint_report* epublint_validate_bytes_ex(epublint_session* session, const void* data, size_t size,
+                                            uint32_t flags) {
+    return run(session, flags, [&] {
         if (!data && size) throw lint::Stop{"LINT-002", "Null input with nonzero length."};
         return lint::Input(size ? lint::View(static_cast<const char*>(data), size) : lint::View{});
     });
@@ -84,6 +96,15 @@ int epublint_get(const epublint_report* report, size_t index, epublint_finding* 
     if (!report || !out || index >= report->issues.size()) return 0;
     auto& i = report->issues[index];
     *out = {i.code, lint::name(i.severity), i.text.c_str(), i.path.c_str(), i.pos.line, i.pos.column};
+    return 1;
+}
+
+int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out) {
+    if (!report || !out || index >= report->issues.size()) return 0;
+    const auto& i = report->issues[index];
+    auto tip = lint::guidance(i.code);
+    *out = {i.target.c_str(),  i.fragment.c_str(), i.suggestion.c_str(),
+            i.excerpt.c_str(), tip.help,           tip.reference};
     return 1;
 }
 

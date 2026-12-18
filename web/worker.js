@@ -1,6 +1,6 @@
 
 // One worker per check. Closing it releases the file bytes and WebAssembly heap.
-self.onmessage = async ({ data: file }) => {
+self.onmessage = async ({ data: { file, flags } }) => {
     try {
         const engine = await createEpubLint();
         const bytes = new Uint8Array(await file.arrayBuffer());
@@ -9,7 +9,7 @@ self.onmessage = async ({ data: file }) => {
         let report;
         try {
             engine.HEAPU8.set(bytes, ptr);
-            report = engine._epublint_validate_bytes(0, ptr, bytes.length);
+            report = engine._epublint_validate_bytes_ex(0, ptr, bytes.length, flags);
         } finally {
             engine._free(ptr);
         }

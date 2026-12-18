@@ -38,6 +38,15 @@ EPUBLINT_API epublint_report* epublint_validate_file(epublint_session* session, 
 EPUBLINT_API epublint_report* epublint_validate_bytes(epublint_session* session, const void* data,
                                                       size_t size);
 
+/* Extra options are per call. Zero gives the original behavior. Unknown bits
+   are a tool failure. EXCERPTS can include publication text in JSON. */
+enum { EPUBLINT_EXCERPTS = 1u };
+
+EPUBLINT_API epublint_report* epublint_validate_file_ex(epublint_session* session, const char* path,
+                                                        uint32_t flags);
+EPUBLINT_API epublint_report* epublint_validate_bytes_ex(epublint_session* session, const void* data,
+                                                         size_t size, uint32_t flags);
+
 /* A report outlives its session. Strings are UTF-8, borrowed until report_free.
    Access a given report on one thread at a time. JSON is serialized on demand. */
 EPUBLINT_API int epublint_status(const epublint_report* report);
@@ -54,6 +63,20 @@ typedef struct epublint_finding {
 } epublint_finding;
 
 EPUBLINT_API int epublint_get(const epublint_report* report, size_t index, epublint_finding* out);
+
+/* Optional values are empty strings when unavailable. These strings have
+   the same lifetime as epublint_finding. A suggestion is a candidate archive
+   path for RSC-007 or an ID without the # for RSC-012, never a replacement URL. */
+typedef struct epublint_detail {
+    const char* target_path;
+    const char* target_id;
+    const char* suggestion;
+    const char* excerpt;
+    const char* help;
+    const char* reference;
+} epublint_detail;
+
+EPUBLINT_API int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out);
 EPUBLINT_API uint32_t epublint_cache_hits(const epublint_report* report);
 EPUBLINT_API void epublint_report_free(epublint_report* report);
 

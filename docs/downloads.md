@@ -9,21 +9,22 @@ For a single book, the browser version is the simplest place to start.
 1. [Download epublint.html](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html).
    Save the file on your computer and open it in a current browser with
    JavaScript and WebAssembly enabled. You can disconnect from the internet.
-2. Choose **Try a sample with a broken link** to explore without a book.
+2. If you want to see short source lines, select **Show source excerpts on this device** before opening a book. The setting resets after each check. The browser leaves these excerpts out of saved reports.
+3. Choose **Try a sample with a broken link** to explore without a book.
    For your own book, select **Choose an EPUB** or drag it onto the page.
-3. Read the findings. Paths refer to files **inside** the EPUB. Line and
+4. Read the findings. Expand repeated links to see every affected location. Paths refer to files **inside** the EPUB. Line and
    column numbers start at one. Click **Errors** or **Warnings** to filter
    the list. Search for an ID such as `RSC-012` or part of a filename.
-4. Fix the source, export again and use **Check another book**. The validator
+5. Fix the source, export again and use **Check another book**. The validator
    leaves your EPUB unchanged. To keep a copy of the findings, choose
-   **Save JSON report**. Reports can contain filenames and excerpts.
+   **Save JSON report**. Reports can contain filenames, IDs and attribute values.
 
 ![EPUBLint showing the missing link target in its built-in sample](browser-report.png)
 
 The HTML file includes the compiled validator, styles, example and licenses.
 It reads one file of up to 256 MiB in a temporary worker. The worker exits
 after the check or when you cancel. The page makes no network requests to
-validate a book. Links to the project and Bookshift Studio open external
+validate a book. Links to standards, the project and Bookshift Studio open external
 websites only when followed.
 
 The browser version uses the native project's in-memory C API compiled

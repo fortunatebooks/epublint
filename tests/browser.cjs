@@ -55,6 +55,9 @@ async function exercise() {
         await page.click("#demo");
         await compare(Buffer.from(demo[1], "base64"), "broken-link-sample.epub");
         assert.match(await page.textContent("#issues"), /RSC-012/);
+        assert.match(await page.textContent("#issues .suggestion"), /start/);
+        assert.equal(await page.locator("#issues .excerpt").count(), 0);
+        assert.match(await page.getAttribute("#issues .tip a", "href"), /^https:\/\/html\.spec\.whatwg\.org\//);
         await screenshot("findings");
         await page.click('[data-filter="warnings"]');
         assert.ok(await page.isVisible("#no-matches"));
@@ -73,6 +76,24 @@ async function exercise() {
         const mimeType = "application/epub+zip";
         const valid = execFileSync(process.env.PYTHON || "python3",
             ["-c", "import books,sys; sys.stdout.buffer.write(books.pack(books.book()))"], { cwd: __dirname });
+        const repeated = execFileSync(process.env.PYTHON || "python3", ["-c", [
+            "from books import *",
+            "import sys",
+            "b = book()",
+            "b[CHAPTER] = b[CHAPTER].replace('</body>', '<p><a href=\"#strat\">private &amp; local</a></p>' * 80 + '</body>')",
+            "sys.stdout.buffer.write(pack(b))"
+        ].join("\n")], { cwd: __dirname });
+        await page.check("#excerpts");
+        await page.setInputFiles("#file", { name: "links.epub", mimeType, buffer: repeated });
+        await compare(repeated, "links.epub");
+        assert.equal(await page.locator("#issues li").count(), 1);
+        assert.equal(await page.textContent("#errors"), "80");
+        await page.click("#issues summary");
+        assert.equal(await page.locator("#issues .location").count(), 80);
+        assert.match(await page.locator("#issues .excerpt").first().textContent(), /private &amp; local/);
+        assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+        await page.click("#reset");
+        assert.ok(!await page.isChecked("#excerpts"));
         const untrusted = 'test <img src=x> 文本.EPUB';
         await page.setInputFiles("#file", { name: untrusted, mimeType, buffer: valid });
         await compare(valid, untrusted);
@@ -93,7 +114,7 @@ async function exercise() {
         });
         assert.ok(await page.isVisible("#start"));
         assert.deepEqual(bad, []);
-        console.log(engine, "offline browser passed. 3 matching reports, no network requests or page errors.");
+        console.log(engine, "offline browser passed. 4 matching reports, no network requests or page errors.");
     } finally {
         await browser.close();
         fs.rmSync(temp, { recursive: true, force: true });

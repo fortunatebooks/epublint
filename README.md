@@ -106,6 +106,12 @@ to a missing section might produce the following line.
   ERROR RSC-012 nav.xhtml:5:9  No ID "start" in "text.xhtml".
 ```
 
+For a near miss such as `#strat`, EPUBLint can suggest the existing ID
+`start`. The browser groups repeated broken links and lets you expand the
+affected locations. JSON keeps each occurrence. To see the source line
+locally, run `epublint --excerpts draft.epub`. This flag also includes
+source text in CLI JSON, so leave it off when preparing a report to share.
+
 Exit status **0** allows warnings, **1** indicates validation errors or a
 fatal finding, and **2** means the tool could not complete the operation.
 Treat a fatal finding as an incomplete check. `--json -` reserves standard

@@ -16,7 +16,7 @@ from books import book, changed, NAV
 
 def example():
     # Fixed timestamps make the packaged example independent of the build date.
-    data = changed(book(), NAV, "chapter.xhtml#start", "chapter.xhtml#missing")
+    data = changed(book(), NAV, "chapter.xhtml#start", "chapter.xhtml#strat")
     out = BytesIO()
     with ZipFile(out, "w") as epub:
         for name, item in data.items():

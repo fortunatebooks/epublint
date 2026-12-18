@@ -56,7 +56,10 @@ body.dragging:has(#start[hidden]) { outline: 4px dashed var(--green); outline-of
 .secondary { border-color: #abc0b9; background: white; color: var(--green); }
 .secondary:hover { background: #ebf4ef; }
 .down { transform: rotate(180deg); }
-.privacy { margin: 28px 0 12px; font-size: 14px; }
+.options { margin: 18px auto 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 24px; }
+.options label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; cursor: pointer; }
+.options input { width: 18px; height: 18px; margin: 0; accent-color: var(--green); }
+.privacy { margin: 14px 0 12px; font-size: 14px; }
 .privacy svg { height: 17px; width: 17px; margin: -2px 5px 0 0; }
 #demo span { font-size: 20px; }
 footer { padding: 18px 0; font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); flex-wrap: wrap; }
@@ -87,6 +90,12 @@ li h3 { font-size: 17px; font-weight: 600; margin: 10px 0 6px; }
 .badge.warning { color: #794804; background: #fdf0cb; }
 code, .location, pre { font: 14px/1.6 ui-monospace, "SFMono-Regular", Consolas, monospace; }
 .location { font-size: 13px; color: var(--muted); }
+.suggestion { color: var(--green); margin: 4px 0 10px; }
+.suggestion code { background: #e6f4eb; padding: 1px 5px; border-radius: 4px; }
+.excerpt { padding: 10px 14px; margin: 6px 0; border-left: 3px solid #96cabc; background: #f6f8f6; font-size: 13px; }
+.location, .excerpt, li code, li h3 { unicode-bidi: isolate; }
+summary { color: var(--green); cursor: pointer; font-weight: 600; padding: 5px 0; }
+details .location { margin-top: 6px; }
 .tip { font-size: 15px; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line); }
 .coverage { font-size: 14px; padding: 12px 0 0; }
 dialog { width: min(640px, 92vw); max-height: 84vh; padding: 30px; color: inherit; border: 0; border-radius: 18px; }

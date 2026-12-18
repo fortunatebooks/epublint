@@ -64,6 +64,9 @@
         <p>One EPUB 2 or EPUB 3 file, up to 256 MiB</p>
         <button class="primary" id="choose"><svg aria-hidden="true"><use href="#upload"/></svg>Choose an EPUB</button>
       </div>
+      <div class="options">
+        <label><input type="checkbox" autocomplete="off" id="excerpts"> Show source excerpts on this device</label>
+      </div>
       <p class="privacy"><svg aria-hidden="true"><use href="#lock"/></svg>Works offline. Your book stays on this device.</p>
       <button class="link" id="demo">Try a sample with a broken link <span aria-hidden="true">→</span></button>
     </section>
@@ -98,7 +101,7 @@
           </div>
           <input type="search" id="search" aria-label="Search findings" placeholder="Search findings">
         </div>
-        <p id="truncated" hidden>Only the first 1,000 findings are listed here and in the report. The totals include all findings.</p>
+        <p id="truncated" hidden>Up to 1,000 findings are listed here and in the report. The totals include all findings.</p>
         <p id="no-matches" hidden>No matching findings. Try another filter.</p>
         <ol id="issues"></ol>
       </div>
@@ -117,7 +120,8 @@
     <p>Open an EPUB or drop it onto the page. EPUBLint checks the archive, metadata, content, navigation, styles and links. It leaves your file unchanged.</p>
     <h3>Read the report</h3>
     <p>An error indicates a failed check. A fatal error means checking stopped early. Warnings flag things worth reviewing. Locations refer to files inside your EPUB. Line and column numbers start at 1.</p>
-    <p>The JSON report may contain filenames and excerpts. Check it before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
+    <p>Repeated broken links share a card. Expand the locations to see each one. Suggestions show names inside the archive. Check relative paths before changing a link.</p>
+    <p>Source excerpts are optional and excluded from saved JSON. Reports can still contain internal filenames, IDs and values from your book. Check before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
     <h3>Need more?</h3>
     <p>This early release covers a subset of the EPUB rules. Use EPUBCheck for final conformance. For larger books or batch checks, get the native version from <a href="https://github.com/fortunatebooks/epublint/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
   </dialog>

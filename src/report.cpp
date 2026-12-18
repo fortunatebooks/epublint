@@ -80,9 +80,13 @@ Issue* Log::sample(Severity s) {
     return slot != issues.rend() ? &*slot : nullptr;
 }
 
-void Log::add(Severity s, const char* code, View path, Pos pos, View message) {
-    if (auto slot = sample(s))
-        *slot = {s, code, clean_utf8(path.substr(0, 1024)), clean_utf8(message.substr(0, 2048)), pos};
+Issue* Log::add(Severity s, const char* code, View path, Pos pos, View message) {
+    auto slot = sample(s);
+    if (slot)
+        *slot = {
+            s,  code, clean_utf8(path.substr(0, 1024)), clean_utf8(message.substr(0, 2048)), pos, {}, {},
+            {}, {}};
+    return slot;
 }
 
 void Log::take_issues(Log& other) {
@@ -122,12 +126,26 @@ const char* Report::json() {
         string_value(out, name(i.severity));
         out += R"(,"message":)";
         string_value(out, i.text);
+        auto field = [&](View key, View value) {
+            if (value.empty()) return;
+            out += ',';
+            string_value(out, key);
+            out += ':';
+            string_value(out, value);
+        };
+        auto tip = guidance(i.code);
+        field("help", tip.help);
+        field("reference", tip.reference);
+        field("targetPath", i.target);
+        field("targetId", i.fragment);
+        field("suggestion", i.suggestion);
         out += R"(,"locations":[)";
         if (!i.path.empty()) {
             out += R"({"path":)";
             string_value(out, i.path);
             if (i.pos.line) out += R"(,"line":)" + std::to_string(i.pos.line);
             if (i.pos.column) out += R"(,"column":)" + std::to_string(i.pos.column);
+            field("excerpt", i.excerpt);
             out += '}';
         }
         out += "]}";

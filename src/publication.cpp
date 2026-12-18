@@ -107,7 +107,7 @@ struct Publication {
     Set seen;
     Cache* previous;
     Cache next;
-    size_t work = 0;
+    size_t work = 0, suggestion_budget = 65536;
 
     Publication(Archive& z, Report& r, Cache* cache) : zip(z), report(r), previous(cache) {}
 
@@ -320,6 +320,7 @@ struct Publication {
                 continue;
             zip.consume(e, [](View) {});
         }
+        if (report.excerpts) add_excerpts(zip, report, ocf);
         if (previous) *previous = std::move(next);
     }
 };
@@ -466,9 +467,14 @@ void Publication::graph(Package& book) {
                     c.warn("RSC-031", "Use HTTPS for remote resources.", r.pos);
             }
             if (!dest) {
-                if (target.local() && !zip.find(target.path))
-                    c.err("RSC-007", "Cannot find " + quote(target.path) + " in the EPUB.", r.pos);
-                else
+                if (target.local() && !zip.find(target.path)) {
+                    auto issue = report.add(Severity::error, "RSC-007", item.path, r.pos,
+                                            "Cannot find " + quote(target.path) + " in the EPUB.");
+                    if (issue && target.path.size() <= 1024) {
+                        issue->target = target.path;
+                        suggest(*issue, book, nullptr, zip, suggestion_budget);
+                    }
+                } else
                     c.err("RSC-008", "Reference is not in the manifest: " + quote(target.path) + ".",
                           r.pos);
                 continue;
@@ -536,9 +542,15 @@ void Publication::graph(Package& book) {
                     c.warn(type == svg ? "MED_018" : "MED_017", "Unsupported overlay fragment.", r.pos);
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {
                     auto found = dest->doc->ids.find(frag);
-                    if (found == dest->doc->ids.end())
-                        c.err("RSC-012", "No ID " + quote(frag) + " in " + quote(target.path) + ".", r.pos);
-                    else
+                    if (found == dest->doc->ids.end()) {
+                        auto issue = report.add(Severity::error, "RSC-012", item.path, r.pos,
+                                                "No ID " + quote(frag) + " in " + quote(target.path) + ".");
+                        if (issue && target.path.size() <= 1024 && frag.size() <= 512) {
+                            issue->target = target.path;
+                            issue->fragment = frag;
+                            suggest(*issue, book, dest->doc.get(), zip, suggestion_budget);
+                        }
+                    } else
                         offset = found->second;
                 }
             }

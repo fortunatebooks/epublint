@@ -126,7 +126,15 @@ struct Issue {
     const char* code; // literals only
     std::string path, text;
     Pos pos;
+    std::string target, fragment, suggestion, excerpt;
 };
+
+struct Guidance {
+    const char* help = "";
+    const char* reference = "";
+};
+
+Guidance guidance(View code);
 
 struct Stop {
     const char* code;
@@ -143,7 +151,7 @@ struct Log {
     std::vector<Issue> issues;
     std::array<u64, 3> totals{};
     bool truncated = false;
-    void add(Severity s, const char* code, View path, Pos pos, View message);
+    Issue* add(Severity s, const char* code, View path, Pos pos, View message);
     void take_issues(Log& other);
 
   private:
@@ -168,7 +176,7 @@ struct Context {
 };
 
 struct Report : Log {
-    bool failure = false;
+    bool failure = false, excerpts = false;
     u32 cache_hits = 0;
     std::string serialized;
     int status() const;

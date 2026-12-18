@@ -21,8 +21,16 @@ int main(void) {
     CHECK(r && epublint_status(r) == EPUBLINT_INVALID);
     CHECK(epublint_count(r) == 2 && epublint_get(r, 1, &finding));
     CHECK(strcmp(finding.severity, "FATAL") == 0);
+    epublint_detail detail;
+    CHECK(epublint_get_detail(r, 1, &detail));
+    CHECK(!*detail.excerpt && !*detail.suggestion);
+    CHECK(!epublint_get_detail(r, 2, &detail));
+    CHECK(!epublint_get_detail(r, 0, NULL));
     CHECK(!epublint_get(r, 2, &finding));
     CHECK(strstr(epublint_json(r), "\"nFatal\":1"));
+    epublint_report_free(r);
+    r = epublint_validate_bytes_ex(NULL, invalid, sizeof invalid, UINT32_MAX);
+    CHECK(epublint_status(r) == EPUBLINT_FAILURE);
     epublint_report_free(r);
     r = epublint_validate_bytes(NULL, NULL, 1);
     CHECK(epublint_status(r) == EPUBLINT_FAILURE);
