@@ -1,0 +1,24 @@
+{
+    "name": "epublint",
+    "displayName": "EPUBLint",
+    "description": "Check a local EPUB for broken links, packaging errors and accessibility issues.",
+    "publisher": "fortunatebooks",
+    "license": "MIT",
+    "repository": { "type": "git", "url": "https://github.com/fortunatebooks/epublint.git" },
+    "engines": { "vscode": "^1.94.0" },
+    "categories": ["Linters"],
+    "main": "./extension.cjs",
+    "extensionKind": ["ui"],
+    "capabilities": { "untrustedWorkspaces": { "supported": true } },
+    "contributes": {
+        "commands": [
+            { "command": "epublint.validate", "title": "EPUBLint: Check EPUB" },
+            { "command": "epublint.accessibility", "title": "EPUBLint: Check EPUB with Accessibility" }
+        ],
+        "menus": {
+            "explorer/context": [
+                { "command": "epublint.validate", "when": "resourceScheme == file && resourceExtname =~ /^\\.epub$/i" }
+            ]
+        }
+    }
+}

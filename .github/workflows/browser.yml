@@ -23,9 +23,13 @@ jobs:
           source ./emsdk/emsdk_env.sh
           CMAKE_BUILD_PARALLEL_LEVEL=2 bash tools/web_engine.sh
           python3 tools/package_web.py
+          python3 tools/package_js.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: offline-browser
-          path: out/epublint.html
+          path: |
+            out/epublint.html
+            out/epublint-node.tgz
+            out/epublint.vsix
           if-no-files-found: error
           retention-days: 7

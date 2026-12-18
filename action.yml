@@ -1,0 +1,25 @@
+name: EPUBLint
+description: Check a local EPUB and report error and warning counts without uploading the book
+inputs:
+  file:
+    description: Path to one EPUB relative to the checked-out workspace
+    required: true
+  accessibility:
+    description: Include accessibility checks
+    required: false
+    default: "false"
+outputs:
+  status:
+    description: "0 for pass, 1 for book errors, 2 for tool failure"
+  errors:
+    description: Number of fatal and error findings
+  warnings:
+    description: Number of warnings
+  reviews:
+    description: Number of questions for human review
+runs:
+  using: node24
+  main: integrations/action/main.cjs
+branding:
+  icon: book-open
+  color: green

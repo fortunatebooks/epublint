@@ -70,7 +70,7 @@ if(EPUBLINT_BUILD_WEB)
     -sMODULARIZE=1 -sEXPORT_NAME=createEpubLint -sENVIRONMENT=worker,node
     -sSINGLE_FILE=1 -sSINGLE_FILE_BINARY_ENCODE=0 -sEMIT_EMSCRIPTEN_LICENSE=1
     -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2MB -sMAXIMUM_MEMORY=1GB
-    -sEXPORTED_FUNCTIONS=_malloc,_free,_epublint_validate_bytes,_epublint_validate_bytes_ex,_epublint_report_free,_epublint_json,_epublint_status
+    -sEXPORTED_FUNCTIONS=_malloc,_free,_epublint_validate_bytes,_epublint_validate_bytes_ex,_epublint_report_free,_epublint_json,_epublint_status,_epublint_cache_hits,_epublint_session_new,_epublint_session_free,_epublint_session_reset
     -sEXPORTED_RUNTIME_METHODS=UTF8ToString,HEAPU8)
 endif()
 if(EPUBLINT_BUILD_CLI)
