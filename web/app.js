@@ -73,7 +73,7 @@ function filter(value) {
     id("live").textContent = visible + (visible === 1 ? " finding shown" : " findings shown");
 }
 
-function cards(messages) {
+function groupsOf(messages) {
     const groups = new Map();
     for (const item of messages) {
         // Use complete targets only. The display string can be shortened, and
@@ -84,7 +84,27 @@ function cards(messages) {
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(item);
     }
-    return [...groups.values()].map(finding);
+    return [...groups.values()];
+}
+
+function cards(messages) {
+    return groupsOf(messages).map(finding);
+}
+
+function severityLabel(item) {
+    return { REVIEW: "Review", WARNING: "Warning", FATAL: "Fatal error" }[item.severity] || "Error";
+}
+
+function where(location) {
+    let path = location.path;
+    if (location.line) path += " · line " + location.line;
+    if (location.column) path += ", column " + location.column;
+    return path;
+}
+
+function suggestion(items) {
+    const candidate = items[0].suggestion;
+    return candidate && items.every(other => other.suggestion === candidate) ? candidate : "";
 }
 
 function finding(items) {
@@ -92,12 +112,11 @@ function finding(items) {
     const row = document.createElement("li");
     const warning = item.severity === "WARNING";
     const review = item.severity === "REVIEW";
-    const label = review ? "Review" : warning ? "Warning" : item.severity === "FATAL" ? "Fatal error" : "Error";
     row.dataset.type = review ? "review" : warning ? "warnings" : "errors";
     row.dataset.count = items.length;
-    row.append(text("span", label, review ? "badge review" : warning ? "badge warning" : "badge"), text("code", item.ID),
+    row.append(text("span", severityLabel(item), review ? "badge review" : warning ? "badge warning" : "badge"), text("code", item.ID),
                text("h3", item.message));
-    if (item.suggestion && items.every(other => other.suggestion === item.suggestion)) {
+    if (suggestion(items)) {
         const tip = text("p", item.targetId ? "Possible ID  " : "Possible archive path  ", "suggestion");
         tip.append(text("code", item.suggestion));
         row.append(tip);
@@ -110,10 +129,7 @@ function finding(items) {
         row.append(list);
     }
     for (const location of locations) {
-        let path = location.path;
-        if (location.line) path += " · line " + location.line;
-        if (location.column) path += ", column " + location.column;
-        list.append(text("p", path, "location"));
+        list.append(text("p", where(location), "location"));
         if (location.excerpt) list.append(text("pre", location.excerpt.replaceAll("\t", "    "), "excerpt"));
     }
     const translated = advice.get(item.ID)?.[language.value];
@@ -234,14 +250,49 @@ language.onchange = () => {
     filter(severity);
 };
 id("search").oninput = () => filter(severity);
-id("save").onclick = () => {
-    if (!report) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(report, (key, value) => key === "excerpt" ? undefined : value, 2)], { type: "application/json" }));
+
+// Build only when requested. Use the report rather than the filtered cards so
+// collapsed locations are included and optional source excerpts stay private.
+function textReport() {
+    const { checker, messages } = report;
+    const lines = [checker.checkerVersion, id("filename").textContent, "",
+        id("outcome").textContent, id("details").textContent,
+        id("errors").textContent + " " + id("errors-label").textContent.toLowerCase() + " · " +
+        id("warnings").textContent + " " + id("warnings-label").textContent.toLowerCase()];
+    if (checker.accessibility) lines.push(id("audit-note").textContent);
+    if (checker.messagesTruncated) lines.push(id("truncated").textContent);
+    for (const group of groupsOf(messages)) {
+        const item = group[0];
+        lines.push("", severityLabel(item) + " · " + item.ID, display(item.message));
+        const candidate = suggestion(group);
+        if (candidate) lines.push((item.targetId ? "Possible ID  " : "Possible archive path  ") + display(candidate));
+        for (const issue of group) {
+            for (const location of issue.locations) lines.push("  " + display(where(location)));
+        }
+        const tip = advice.get(item.ID)?.[language.value] || item.help;
+        if (tip) lines.push(display(tip));
+        if (item.reference) lines.push(display(item.reference));
+    }
+    lines.push("", document.querySelector(".coverage").textContent, "");
+    return lines.join("\n");
+}
+
+function download(contents, type, extension) {
+    const url = URL.createObjectURL(new Blob([contents], { type }));
     const link = document.createElement("a");
     link.href = url;
-    link.download = id("filename").textContent.replace(/\.epub$/i, "") + ".epublint.json";
+    link.download = id("filename").textContent.replace(/\.epub$/i, "") + ".epublint." + extension;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+id("save-text").onclick = () => {
+    if (report) download(textReport(), "text/plain;charset=utf-8", "txt");
+};
+id("save").onclick = () => {
+    if (!report) return;
+    const json = JSON.stringify(report, (key, value) => key === "excerpt" ? undefined : value, 2);
+    download(json, "application/json", "json");
 };
 document.addEventListener("dragover", event => {
     event.preventDefault();

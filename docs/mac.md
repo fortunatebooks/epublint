@@ -22,7 +22,7 @@ a text file. The File menu also has **Save JSON** for developers. Reports
 can include filenames and details of your book. Read them before sharing.
 
 A green check means the book passed the rules in this version of EPUBLint.
-[See the limits of those checks](../README.md#measured-results). If checking
+[See what those checks cover](validation.md). If checking
 stops early, the window says so. Choose **Check another** to start over,
 or drop the next book directly onto the report.
 

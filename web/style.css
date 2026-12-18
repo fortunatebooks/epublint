@@ -55,6 +55,7 @@ body.dragging:has(#start[hidden]) { outline: 4px dashed var(--green); outline-of
 .primary:hover { background: #004a42; }
 .secondary { border-color: #abc0b9; background: white; color: var(--green); }
 .secondary:hover { background: #ebf4ef; }
+.exports { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .down { transform: rotate(180deg); }
 .options { margin: 18px auto 0; display: flex; justify-content: center; flex-wrap: wrap; gap: 12px 24px; }
 .options label { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-size: 15px; cursor: pointer; }

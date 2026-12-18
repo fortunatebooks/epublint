@@ -16,9 +16,13 @@ For Python, Node, VS Code or GitHub Actions see [integrations](integrations.md).
 4. Read the findings. Expand repeated links to see every affected location. Paths refer to files **inside** the EPUB. Line and
    column numbers start at one. Click **Errors** or **Warnings** to filter
    the list. Search for an ID such as `RSC-012` or part of a filename.
-5. Fix the source, export again and use **Check another book**. The validator
-   leaves your EPUB unchanged. To keep a copy of the findings, choose
-   **Save JSON report**. Reports can contain filenames, IDs and attribute values.
+5. Choose **Save text report** for a list of fixes you can send to an editor.
+   It includes the selected repair tips and every listed location, even when
+   you’ve filtered the screen. Choose **Save JSON** for another program.
+   Check either file before sharing. Reports can contain filenames, IDs and
+   attribute values from your book.
+6. Fix the source, export again and use **Check another book**. The validator
+   leaves your EPUB unchanged.
 
 **Check incomplete** means the validator couldn't finish every selected
 check. An encrypted chapter, for example, can cause this even if the rest

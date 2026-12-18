@@ -56,7 +56,10 @@
     <section id="results" hidden>
       <div class="toolbar">
         <button class="link" id="reset"><span aria-hidden="true">←</span> Check another book</button>
-        <button class="secondary" id="save"><svg aria-hidden="true" class="down"><use href="#upload"/></svg>Save JSON report</button>
+        <div class="exports" role="group" aria-label="Download report">
+          <button class="secondary" id="save-text"><svg aria-hidden="true" class="down"><use href="#upload"/></svg>Save text report</button>
+          <button class="link" id="save">Save JSON</button>
+        </div>
       </div>
       <div class="summary" id="summary">
         <div>
@@ -108,7 +111,7 @@
     <h3>Read the report</h3>
     <p>An error indicates a failed check. A fatal error means checking stopped early. Warnings flag things worth reviewing. Locations refer to files inside your EPUB. Line and column numbers start at 1.</p>
     <p>Repeated broken links share a card. Expand the locations to see each one. Suggestions show names inside the archive. Check relative paths before changing a link.</p>
-    <p>Source excerpts are optional and excluded from saved JSON. Reports can still contain internal filenames, IDs and values from your book. Check before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
+    <p>Choose Save text report for an editor or Save JSON for another program. Both include findings hidden by filters. Neither includes optional source excerpts. Reports can still contain internal filenames, IDs and values from your book. Check before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
     <h3>Accessibility</h3>
     <p>Turn this on before choosing your book. Accessibility errors and warnings appear alongside the usual results. Review cards ask questions that need a person, like whether an image description is helpful. Check contrast, reading order and assistive technology support separately.</p>
     <h3>Need more?</h3>

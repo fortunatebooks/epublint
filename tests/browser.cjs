@@ -37,6 +37,13 @@ async function exercise() {
             const download = await waiting;
             return JSON.parse(fs.readFileSync(await download.path(), "utf8"));
         };
+        const authorReport = async () => {
+            const waiting = page.waitForEvent("download");
+            await page.click("#save-text");
+            const download = await waiting;
+            assert.match(download.suggestedFilename(), /\.epublint\.txt$/);
+            return fs.readFileSync(await download.path(), "utf8");
+        };
         const compare = async (bytes, name, options = []) => {
             const file = path.join(temp, "test.epub");
             fs.writeFileSync(file, bytes);
@@ -85,6 +92,15 @@ async function exercise() {
         assert.ok(await page.isVisible("#issues li"));
         await page.fill("#search", "unknown-search");
         assert.ok(await page.isVisible("#no-matches"));
+        await page.selectOption("#language", "fr");
+        const text = await authorReport();
+        assert.match(text, /broken-link-sample.epub/);
+        assert.match(text, /Invalid\nFix the error/);
+        assert.match(text, /RSC-012/);
+        assert.match(text, /Possible ID +start/);
+        assert.match(text, /nav.xhtml · line 3, column 36/);
+        assert.match(text, /identifiant/);
+        await page.selectOption("#language", "en");
         await page.fill("#search", "rsc-012");
         assert.ok(await page.isVisible("#issues li"));
         await page.click("#reset");
@@ -102,6 +118,7 @@ async function exercise() {
         await compare(encrypted, "encrypted.epub");
         assert.equal(await page.textContent("#outcome"), "Check incomplete");
         assert.equal(await page.textContent("#errors"), "0");
+        assert.match(await authorReport(), /Check incomplete/);
         assert.match(await page.textContent("#details"), /couldn’t finish/);
         await page.click("#reset");
         const repeated = execFileSync(process.env.PYTHON || "python3", ["-c", [
@@ -116,6 +133,10 @@ async function exercise() {
         await compare(repeated, "links.epub");
         assert.equal(await page.locator("#issues li").count(), 1);
         assert.equal(await page.textContent("#errors"), "80");
+        const allLinks = await authorReport();
+        assert.equal((allLinks.match(/RSC-012/g) || []).length, 1);
+        assert.equal((allLinks.match(/chapter\.xhtml · line/g) || []).length, 80);
+        assert.doesNotMatch(allLinks, /private|<p>/);
         await page.click("#issues summary");
         assert.equal(await page.locator("#issues .location").count(), 80);
         assert.match(await page.locator("#issues .excerpt").first().textContent(), /private &amp; local/);
@@ -145,6 +166,9 @@ async function exercise() {
         assert.equal(await page.locator("#issues li:visible").count(), 1);
         assert.match(await page.textContent("#issues li:visible"), /A11Y-018/);
         assert.ok(await page.evaluate(() => document.body.scrollWidth <= window.innerWidth));
+        const audit = await authorReport();
+        assert.match(audit, /1 question for review/);
+        assert.match(audit, /A11Y-018/);
         await screenshot("audit");
         await page.click("#reset");
         assert.ok(!await page.isChecked("#excerpts"));
