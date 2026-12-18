@@ -73,9 +73,9 @@ See the [development roadmap](docs/roadmap.md) for planned checks and release pr
 
 ### 100 local books
 
-We picked 100 of 653 local books at random before timing them. EPUBLint
-was **faster and used less peak memory on all 100** against both other tools.
-That includes the 84 books where all three agreed on the verdict.
+We picked 100 of 653 local books at random before timing them. On every
+one of the 100, EPUBLint **finished faster and used less peak memory**
+than both EPUBCheck and epubveri. All three agreed on 84 verdicts.
 
 | Metric | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
 | --- | ---: | ---: | ---: |
@@ -92,17 +92,38 @@ We publish only aggregate results for local books.
 
 ### Public test publications
 
-In a separate run on 732 inputs from EPUBCheck, W3C and IDPF, the
-median library call took **0.197 ms** for EPUBLint and **5.775 ms** for
-EPUBCheck after 20 warmup calls. We measured one pass through the books
-with each library on the M2. This excludes process startup and JSON output.
+We ran each validator three times per book on the same Apple M1 with 8 GB
+of RAM. The 732 inputs come from EPUBCheck, W3C and IDPF. Many are small,
+deliberately broken test cases. Each run starts a fresh process, checks one
+file and writes JSON. The EPUBCheck column includes starting Java.
 
-The two tools agreed on **731 of 732** verdicts. The one disagreement came
-from [invalid UTF-8 in a CSS comment](docs/results-0.7.md#the-stylesheet-with-a-bad-byte).
-They reported the same diagnostic IDs and severities on 710 books and the
-same counts on 705. The tools implement different sets of rules.
-[Compare releases](docs/release-results.md) or see the
-[large chapter tests](docs/results-0.8.md).
+| Metric | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: |
+| Median time | 2.87 ms | 2,330.54 ms | 6.77 ms |
+| p95 time | 9.95 ms | 2,695.90 ms | 14.58 ms |
+| Median peak RSS | 2.38 MiB | 259.66 MiB | 6.94 MiB |
+| p95 peak RSS | 3.75 MiB | 278.06 MiB | 13.67 MiB |
+
+EPUBLint used less peak memory than both other tools on **all 732** inputs.
+It finished faster than EPUBCheck on all 732 and faster than epubveri on 705.
+The three validators check different sets of rules.
+
+For an editor that keeps the checker open, the difference is smaller. In
+a separate run on an M2, the median library call took **0.197 ms** for
+EPUBLint and **5.775 ms** for EPUBCheck after warmup.
+
+EPUBLint and EPUBCheck agreed on **731 of 732** verdicts, including all 687
+EPUBCheck and W3C inputs. The one disagreement came from
+[invalid UTF-8 in a CSS comment](docs/results-0.7.md#the-stylesheet-with-a-bad-byte).
+The tools reported the same diagnostic IDs and severities on 710 books,
+and the same counts on 705. They agreed on all 47 additional DAISY and
+Readium verdicts.
+
+[See the three-way results](docs/results-1.0.md), including the group with no
+reported errors, [download the spreadsheet](docs/benchmark-1.0.csv) or
+[compare releases](docs/release-results.md). Our
+[large chapter tests](docs/results-0.8.md) show how the validator handles
+long chapters, media files and damaged archives.
 
 ## Build from source
 

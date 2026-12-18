@@ -4,7 +4,7 @@ The first release answered a question we had when we started this project. Could
 
 The next question was what a clean report means. That led us to test the rules in pairs.
 
-We haven’t set release dates. We'll move work between versions as we learn more from real books and bug reports.
+Here’s what shipped in each release and [what we want to try next](#what-we-want-to-try-next).
 
 ## 0.1 — A working validator · Released
 
@@ -62,11 +62,21 @@ An editor needs to know when a check couldn’t finish. An encrypted chapter is 
 
 [Version 0.9.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.9.0) reports which checks finished, including when there are more findings than we can show. Read the [report guide](report.md) or see [what happened when we gave six old programs the new library](results-0.9.md).
 
-## 1.0 — A release people can depend on
+## 1.0 — A release people can depend on · Released
 
-Before calling the project 1.0, we want documented coverage and known differences for each supported EPUB version, a stable C API and JSON contract, and repeatable tests for malformed archives and large publications. A reader should be able to tell which checks ran, which were skipped and whether validation finished.
+[Version 1.0.0](https://github.com/fortunatebooks/epublint/releases/tag/v1.0.0) keeps the [C interface](embedding.md#upgrading-a-library) and [JSON format](report.md#versioning) stable for the 1.x series. We tested the new shared library with applications built against three earlier releases. If you use CMake, the SDK includes a working project you can build straight from the download.
 
-## What we'll measure along the way
+If you’re checking a book for someone else, the offline browser app can now save a text report. You can send the corrections to an editor without asking them to read JSON.
+
+We’ve documented [which rules apply to each EPUB version](validation.md#epub-2-and-epub-3). The [three-way comparison](results-1.0.md) covers EPUBCheck, epubveri and EPUBLint on the same books. You can recalculate the figures without downloading a single EPUB.
+
+## What we want to try next
+
+We’d like more examples of books that pass one validator and fail another. Two errors with the same ID can point to different problems, so the most useful report includes the bit of markup that caused the disagreement. We’ll turn those into small test cases with a correct version alongside each one.
+
+The next question for [accessibility](accessibility.md) is which checks need a rendered page. We’ll compare more examples against Ace by DAISY. A missing heading or table header is something we can often flag in the markup. Contrast can depend on the fonts, the background and which styles a reading system actually applies. We want to keep the default check lightweight and make it clear when a book needs a closer look.
+
+## What we'll keep measuring
 
 For each release, publish the test inputs we can share, exact tool versions and commands. Track missed errors, false alarms and diagnostic agreement alongside median and tail latency, peak memory, CPU time, binary size and the cost of a one-chapter edit. Separate fresh processes from long-running sessions. Keep full archive checks enabled when comparing optimizations.
 

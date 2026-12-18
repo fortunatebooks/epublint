@@ -79,7 +79,7 @@ tag with the release commit ID.
 ```yaml
 - name: Check exported book
   id: epub
-  uses: fortunatebooks/epublint@v0.9.0
+  uses: fortunatebooks/epublint@v1.0.0
   with:
     file: dist/book.epub
     accessibility: false

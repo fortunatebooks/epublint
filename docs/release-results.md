@@ -19,6 +19,27 @@ We compare the default check, with optional audits off. An error or fatal findin
 
 ## Command line
 
+For the 1.0 release we measured **all three tools** in a single experiment.
+These are fresh processes on an Apple M1 with 8 GB of RAM, three runs per
+tool per input. The table uses the original 732 inputs. The
+[full comparison](results-1.0.md) also covers 47 additional books, results
+when all three returned zero and the cost of checking a book in a warm JVM.
+
+| Metric | EPUBLint | EPUBCheck | epubveri |
+| --- | ---: | ---: | ---: |
+| Median time (ms) | 2.873 | 2330.535 | 6.768 |
+| p95 time (ms) | 9.945 | 2695.899 | 14.578 |
+| Median peak RSS (MiB) | 2.375 | 259.664 | 6.938 |
+| p95 peak RSS (MiB) | 3.750 | 278.062 | 13.672 |
+| Median CPU time (ms) | 1.849 | 5661.735 | 5.758 |
+| p95 CPU time (ms) | 10.554 | 10443.089 | 13.296 |
+
+### Native release history on the M2
+
+We began timing EPUBCheck as a fresh process in 1.0. The M2 series below
+retains the same two-tool method back to 0.3. Compare numbers within each
+row. The Apple M1 and M2 measurements are separate experiments.
+
 Each cell gives EPUBLint first and epubveri 0.58.0 second. We used an Apple M2 with 8 GB of RAM, a native Release build with link-time optimization and separately installed native Apple Silicon tools. Each CLI runs three times in a fresh process for each input. We use the median for each book before computing percentiles across the 732 books. CPU time includes user and system time. Peak memory is resident set size. Measurements include startup, validation and JSON output. Background activity affects these numbers, especially the slowest runs.
 
 | Version | Median ms | p95 ms | Median peak MiB | p95 peak MiB | Median CPU ms |
@@ -38,7 +59,7 @@ There was other CPU activity during the 0.5 run. Both tools had higher median an
 
 The first three columns count books. The executable size is for the local arm64 CLI before stripping. The final columns measure the median of 101 alternating edits to one chapter of a generated 100-chapter book. The timer covers the C validation call on bytes already in memory. The session reuses the other 99 chapters, the shared stylesheet and the navigation document. We check each report against a fresh validation.
 
-| Version | Faster | Lower peak RSS | Same verdict as epubveri | CLI bytes | Fresh ms | Reusing session ms |
+| Version | Faster than epubveri | Lower peak RSS than epubveri | Same verdict as epubveri | CLI bytes | Fresh ms | Reusing session ms |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 710 | 732 | 712 | 1082808 | 6.675 | 0.335 |
 | 0.4.0 | 710 | 732 | 712 | 1102040 | 6.607 | 0.324 |
@@ -82,6 +103,9 @@ The AppKit test process had a physical footprint of 11.2 MiB with the initial wi
 We also compared the WebAssembly and native JSON reports on the same 732 publications, eight additional public-domain books and 168 synthetic cases. All 7,264 comparisons matched across the eight combinations of accessibility, source excerpts and dependency reporting.
 
 ## Reproduce a row
+
+For three tools, follow the [1.0 instructions](results-1.0.md#repeat-the-comparison).
+For the earlier two-tool method, use the steps below.
 
 Check out the version tag. Follow the [source and build instructions](results.md#reproduce-the-measurements) for the exact EPUBCheck, W3C and IDPF revisions. Generate the paths and oracle output as shown there. Retain the original archives. Use this order to run the comparison on macOS. Replace the library suffix on Linux.
 

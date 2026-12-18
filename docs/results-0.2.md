@@ -40,6 +40,18 @@ epubveri 0.58.0 accepted all eight. Our benchmark requires a comparison on books
 
 ## Speed and memory
 
+**Three-way comparison added with 1.0.** We repeated the public test groups on an Apple M1 with all three tools, including a fresh JVM for each EPUBCheck run. These are [new measurements](results-1.0.md). The original 0.2 experiment below ran on an M2 and timed the two native commands.
+
+| Inputs | Median | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: | ---: |
+| 687 EPUBCheck and W3C | time (ms) | 2.85 | 2,322.29 | 6.68 |
+| 687 EPUBCheck and W3C | peak RSS (MiB) | 2.36 | 258.55 | 6.92 |
+| 45 IDPF | time (ms) | 8.16 | 2,636.23 | 17.84 |
+| 45 IDPF | peak RSS (MiB) | 3.55 | 270.42 | 10.88 |
+
+<details>
+<summary>Original 0.2 measurements, including the 95th percentiles</summary>
+
 We used an Apple M2 with 8 GB of RAM, a Release build with link-time optimization and the native Apple Silicon build of epubveri 0.58.0. Each tool ran in a fresh process three times per book. We took each book's median and then calculated the median and 95th percentile across books. Peak memory is resident set size. Each cell gives EPUBLint first and epubveri second.
 
 | Inputs | Median ms | p95 ms | Median peak MiB | p95 peak MiB |
@@ -51,6 +63,8 @@ We used an Apple M2 with 8 GB of RAM, a Release build with link-time optimizatio
 EPUBLint took less time on 668 of 687 test inputs and 44 of 45 samples. It used less peak memory on all 732. The two tools implement different checks. These timings include startup and JSON output and can vary with system load.
 
 Across all 908 inputs, the CLI matched 2,724 library reports from [three validation modes](../tools/check_modes.py). We also ran the WebAssembly engine extracted from the offline download in Node.js. All 908 parsed JSON reports matched the native CLI.
+
+</details>
 
 ## Repeat the comparison
 

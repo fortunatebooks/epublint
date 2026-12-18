@@ -57,10 +57,24 @@ The [window tests](../tests/window.cpp) exercise the decoder directly, including
 
 On the [47 extra DAISY and Readium publications](results-0.7.md#a-second-set-of-publications), EPUBLint 0.8.0 finished faster and used less peak memory on **all 47**. Here are the results from three fresh processes per book and tool on the M2. Both validators agreed on 44 verdicts. For the Readium video that took longer in 0.7, both reported the same two issues.
 
+<details>
+<summary>Original 0.8 measurements on the M2</summary>
+
 | Test | EPUBLint median ms | epubveri 0.58.0 median ms | EPUBLint median peak MiB | epubveri median peak MiB |
 | --- | ---: | ---: | ---: | ---: |
 | 47 publications | 2.59 | 13.38 | 2.30 | 8.86 |
 | Readium video alone | 13.78 | 17.00 | 3.94 | 18.30 |
+
+</details>
+
+**Three-way comparison added with 1.0.** We [repeated the checks](results-1.0.md) on an Apple M1 with a fresh process per tool and book. Two Readium tests include a video of 9,131,982 bytes. Row 777 corresponds to the case above.
+
+| Inputs | Median | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: | ---: |
+| 47 DAISY and Readium | time (ms) | 3.70 | 2,453.73 | 14.61 |
+| 47 DAISY and Readium | peak RSS (MiB) | 2.59 | 266.16 | 9.27 |
+| Readium video (row 777) | time (ms) | 15.51 | 2,894.21 | 20.13 |
+| Readium video (row 777) | peak RSS (MiB) | 4.22 | 295.75 | 18.67 |
 
 ## Where we took longer
 

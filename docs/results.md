@@ -40,6 +40,18 @@ outside the public test data and unavailable for reproduction.
 
 ## Fresh command-line processes
 
+**Three-way comparison added with 1.0.** We repeated the public test groups on an Apple M1 with all three tools, including a fresh JVM for each EPUBCheck run. These are [new measurements](results-1.0.md). The original 0.1 experiment below ran on an M2 and timed the two native commands.
+
+| Inputs | Median | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: | ---: |
+| 687 EPUBCheck and W3C | time (ms) | 2.85 | 2,322.29 | 6.68 |
+| 687 EPUBCheck and W3C | peak RSS (MiB) | 2.36 | 258.55 | 6.92 |
+| 45 IDPF | time (ms) | 8.16 | 2,636.23 | 17.84 |
+| 45 IDPF | peak RSS (MiB) | 3.55 | 270.42 | 10.88 |
+
+<details>
+<summary>Original 0.1 measurements, including the 95th percentiles</summary>
+
 Each cell lists **EPUBLint / epubveri**. We ran EPUBLint and the separately
 installed epubveri 0.58.0+b1bf131 three times each per input, for 8,316 timed
 process launches. The three input groups ran separately. Both commands
@@ -72,6 +84,8 @@ resident set size (RSS) comes from `wait4` for each child process.
   peak RSS in every row above. These are elapsed times. A single EPUBLint
   invocation can use several CPU cores to check binary assets. Equal wall
   time does not imply equal CPU use. Rule coverage also differs.
+
+</details>
 
 ### What changed for large compressed assets
 

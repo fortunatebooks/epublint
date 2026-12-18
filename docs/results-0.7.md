@@ -75,6 +75,15 @@ We also repeated the [eight Project Gutenberg checks](results-0.2.md). Both vali
 
 ## Comparing platforms and speed
 
+**Three-way comparison added with 1.0.** We repeated the 47-book comparison on an Apple M1 with all three tools, including a fresh JVM for each EPUBCheck run. These are [new measurements](results-1.0.md). The original 0.7 experiment below ran on an M2 and timed the two native commands.
+
+| Inputs | Median | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: | ---: |
+| 47 DAISY and Readium | time (ms) | 3.70 | 2,453.73 | 14.61 |
+| 47 DAISY and Readium | peak RSS (MiB) | 2.59 | 266.16 | 9.27 |
+| Readium video (row 777) | time (ms) | 15.51 | 2,894.21 | 20.13 |
+| Readium video (row 777) | peak RSS (MiB) | 4.22 | 295.75 | 18.67 |
+
 On a Mac with an M2 and 8 GB of memory, EPUBLint 0.7.0 had a median time of **2.73 ms** on the 47 extra books. The median for epubveri 0.58.0 was **13.74 ms**. Median peak RSS was **2.31 MiB** and **8.84 MiB**, respectively. We timed three fresh processes per book and tool, including JSON output. The two tools agreed on 44 verdicts. EPUBLint used less peak memory on all 47 and finished faster on 46. The exception contained a roughly 9 MB video compressed again inside the ZIP.
 
 We also checked that readers get the same report on different computers. We took the 732 original inputs, 47 extra publications, eight Gutenberg books and 168 generated cases. We ran each of those 955 inputs with all eight combinations of excerpts, accessibility checks and dependency reporting. All **7,640** Windows x64 reports matched the Mac reports byte for byte, excluding the line ending. We compared the parsed JSON from the WebAssembly build against the Mac reports as well. All 7,640 matched.
