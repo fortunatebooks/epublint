@@ -811,7 +811,7 @@ void PackageReader::finish() {
 } // namespace
 
 bool read_package(Archive& zip, Xml& xml, Log& log, Budget& budget, const Entry& e, Package& pkg) {
-    if (e.size > 8 * MiB) limit("Package document exceeds 8 MiB.");
+    if (e.size > 8 * MiB) limit("Package document exceeds 8 MiB.", e.path);
     pkg.path = e.path;
     // Use the same spelling as the rootfile and resolved local references.
     normalize_path(pkg.path);

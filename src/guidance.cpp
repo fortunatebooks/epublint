@@ -107,7 +107,6 @@ std::string excerpt(View line, size_t center) {
 
 void suggest(Issue& issue, const Package& book, const Item* destination, Map<std::string>& tips,
              size_t& remaining) {
-    const auto& pool = destination ? destination->doc->ids : book.by_path;
     View wanted = destination ? issue.fragment : issue.target;
     if (wanted.size() > 256) return;
     // The graph is per rendition. A target shared by 80 chapters should
@@ -120,26 +119,33 @@ void suggest(Issue& issue, const Package& book, const Item* destination, Map<std
         issue.suggestion = cached->second;
         return;
     }
-    if (pool.size() > remaining) return;
-    remaining -= pool.size();
+    const auto count = destination ? destination->doc->ids.size() : book.by_path.size();
+    if (count > remaining) return;
+    remaining -= count;
     View match;
     int best = 3;
-    for (const auto& [key, index] : pool) {
-        if (key.size() > 256) continue;
-        if (destination) {
-            if (key.empty() || std::any_of(key.begin(), key.end(), space) ||
-                ((!book.v3 || destination->type != xhtml) && !ncname(key)))
-                continue;
-        } else {
-            auto entry = book.items[index].entry;
-            if (!entry || entry->directory()) continue;
-        }
+    auto consider = [&](View key) {
+        if (key.size() > 256) return;
         int score = rank(wanted, key);
         if (score < best) {
             match = key;
             best = score;
         } else if (score == best)
             match = {};
+    };
+    if (destination) {
+        for (size_t i = 0; i < count; ++i) {
+            auto key = destination->doc->ids.name(i);
+            if (key.empty() || key.size() > 256 || std::any_of(key.begin(), key.end(), space) ||
+                ((!book.v3 || destination->type != xhtml) && !ncname(key)))
+                continue;
+            consider(key);
+        }
+    } else {
+        for (const auto& [key, index] : book.by_path) {
+            auto entry = book.items[index].entry;
+            if (entry && !entry->directory()) consider(key);
+        }
     }
     if (!match.empty()) issue.suggestion = cached->second = match;
 }

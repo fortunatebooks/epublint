@@ -224,7 +224,7 @@ class Css : public Context {
             }
             if (!level && c == '{') {
                 if (!seen) syntax("Missing selector before a block.", at);
-                if (depth == 128) limit("CSS blocks nested too deeply.");
+                if (depth == 128) limit("CSS blocks nested too deeply.", path, at);
                 bool font = ieq(first, "@font-face");
                 bool rules = one_of(first, "@media", "@supports", "@layer", "@container", "@document",
                                     "@keyframes", "@-webkit-keyframes", "@scope", "@starting-style");
@@ -282,7 +282,7 @@ class Css : public Context {
                 }
             } else {
                 if (c == '(' || c == '[') {
-                    if (level == delimiters.size()) limit("CSS functions nested too deeply.");
+                    if (level == delimiters.size()) limit("CSS functions nested too deeply.", path, at);
                     delimiters[level++] = c == '(' ? ')' : ']';
                 } else if (c == ')' || c == ']') {
                     if (!level || delimiters[level - 1] != c)

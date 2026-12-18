@@ -202,9 +202,13 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
     Container ocf;
     auto read = [&](View path, View name) {
         if (auto entry = archive.find(path)) {
-            if (entry->size > 4 * MiB) limit("OCF control file exceeds 4 MiB.");
+            if (entry->size > 4 * MiB) limit("OCF control file exceeds 4 MiB.", path);
             Control control({log, path}, ocf, name);
-            xml.parse(archive, *entry, control);
+            if (!xml.parse(archive, *entry, control) && name == "container") {
+                // A partially parsed rootfile list cannot select a rendition.
+                ocf.roots.clear();
+                ocf.mapping.clear();
+            }
         } else if (name == "container")
             Context{log, path}.fatal("RSC-002", "Missing META-INF/container.xml.");
     };

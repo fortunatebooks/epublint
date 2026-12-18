@@ -73,6 +73,53 @@ class ArchiveTest(unittest.TestCase):
         for row in self.reports(valid):
             self.assertEqual(row["messages"], [])
 
+    def test_early_stop(self):
+        good = pack(book())
+        bad_container = book()
+        bad_container["META-INF/container.xml"] += "<"
+        bad_container[OPF] = "not a package"
+        missing = book()
+        del missing[OPF]
+        inputs = [b"", b"PK", b"q" * 65557, zip64_directory(good)[:-25], pack(bad_container),
+                  pack(missing), pack({**book(), OPF: ""}), good]
+        expected = ["PKG-008", "PKG-008", "PKG-008", "PKG-008", "RSC-016", "OPF-002", "RSC-016", None]
+        for r, code in zip(self.reports(inputs), expected):
+            if code:
+                self.assertIn(code, [m["ID"] for m in r["messages"]])
+                if code == "RSC-016":
+                    self.assertEqual(r["checker"]["nFatal"], 1)
+            else:
+                self.assertFalse(r["messages"])
+
+    def test_directory_limits(self):
+        original = pack(book())
+        end = original.rindex(b"PK\x05\x06")
+        large = zip64_directory(original)
+        end64 = large.rindex(b"PK\x06\x06")
+        bad_count = replace_int(replace_int(large, end64 + 24, "Q", 65536), end64 + 32, "Q", 65536)
+        bad_length = replace_int(original, end + 12, "I", 16 * 1024**2 + 1)
+        central = original.index(b"PK\x01\x02")
+        too_big = replace_int(original, central + 24, "I", 256 * 1024**2 + 1)
+        for r in self.reports([bad_count, bad_length, too_big]):
+            self.assertEqual([m["ID"] for m in r["messages"]], ["LINT-001"])
+        wrong = replace_int(large, large.rindex(b"PK\x05\x06") + 12, "I", 17)
+        self.assertEqual(next(self.reports([wrong]))["messages"][0]["ID"], "PKG-004")
+
+    def test_largest_classic_directory(self):
+        # zipfile uses a classic end record at exactly 65,535 members. No ZIP64
+        # locator exists, even though the member count is all ones.
+        buf = io.BytesIO()
+        data = book()
+        with zipfile.ZipFile(buf, "w", allowZip64=False) as archive:
+            for name, value in data.items():
+                archive.writestr(name, value)
+            for i in range(65535 - len(data)):
+                archive.writestr(f"META-INF/test-{i}", b"")
+        del archive
+        report = next(self.reports([buf.getvalue()]))
+        self.assertEqual(report["checker"]["nFatal"], 0)
+        self.assertNotIn("PKG-004", {m["ID"] for m in report["messages"]})
+
     def test_corrupt_records(self):
         data = pack(book())
         central = data.index(b"PK\x01\x02")

@@ -203,6 +203,70 @@ class CliTest(unittest.TestCase):
             self.check(changed(book(), CHAPTER, "</head>", markup + "</head>"), "LINT-001")
         self.check(changed(book(False), "EPUB/toc.ncx", 'content="example"', f'content="{large}"'), "LINT-001")
 
+    def test_limit_locations(self):
+        for path, sample, expected_line in [
+                (STYLE, "p {}\n" + "@media all {" * 129, 2),
+                (STYLE, "p {\n color: " + "var(" * 129, 2),
+                (CHAPTER, page("<div>" * 255 + "</div>" * 255), 3),
+                (CHAPTER, page('<p ' + ' '.join(f'data-a{i}=""' for i in range(257)) + '/>'), 3),
+                (OPF, book()[OPF].replace("One", "x" * (1024 * 1024 + 1)), 3)]:
+            with self.subTest(path=path, line=expected_line):
+                messages = self.all_findings({**book(), path: sample})
+                fatal = [m for m in messages if m["ID"] == "LINT-001"]
+                self.assertEqual(len(fatal), 1)
+                where = fatal[0]["locations"][0]
+                self.assertEqual((where["path"], where["line"]), (path, expected_line))
+                self.assertGreater(where["column"], 0)
+
+    def test_max_depth_and_attributes(self):
+        # html + body + 254 divs is exactly the XML depth limit.
+        target = '<p id="start" ' + ' '.join(f'data-a{i}=""' for i in range(255)) + '/>'
+        self.check({**book(), CHAPTER: page(target + "<div>" * 254 + "</div>" * 254)})
+
+    def test_preserve_findings_at_stop(self):
+        for count in (2, 1002):
+            body = '<p colspan="2"/>' * count + "\n" + "<div>" * 255 + "</div>" * 255
+            self.path.write_bytes(pack({**book(), CHAPTER: page(body)}))
+            for args in ((), ("--accessibility",)):
+                raw = self.run_cli(self.path, "--dependencies", *args, "--json", "-", status=1)
+                r = json.loads(raw.stdout)
+                self.assertTrue(r["dependencies"]["truncated"])
+                self.assertEqual(r["checker"].get("messagesTruncated", False), count > 1000)
+                self.assertEqual(r["checker"]["nError"] - r["checker"].get("nAccessibilityError", 0), count)
+                self.assertEqual(r["checker"]["nFatal"], 1)
+                self.assertLessEqual(len(r["messages"]), 1000)
+                fatal = next(m for m in r["messages"] if m["ID"] == "LINT-001")
+                self.assertEqual(fatal["locations"][0]["line"], 4)
+        # A previous fatal error must not obscure why validation stopped.
+        chapter = page('<p colspan="2"/>' * 1100 + '<p>')
+        nav = page('<div>' * 255 + "</div>" * 255)
+        errors = self.all_findings({**book(), CHAPTER: chapter, NAV: nav})
+        self.assertEqual(len(errors), 1000)
+        self.assertTrue({"RSC-016", "LINT-001"} <= {m["ID"] for m in errors})
+
+    def test_identifier_table(self):
+        for n in (1, 7, 8, 9, 16, 17, 33, 1025, 8193):
+            ids = [f"海{i}-" + "x" * (i % 20) for i in range(n)]
+            content = '<p id="start"/>' + ''.join(f'<p id="{v}"/>' for v in ids)
+            links = ''.join(f'<a href="#{v}">x</a>' for v in reversed(ids))
+            self.check({**book(), CHAPTER: page(content + links)})
+            dup = f'<p id="{ids[0]}"/>'
+            data = {**book(), CHAPTER: page(content + "\n" + dup + "\n" + dup)}
+            errors = self.all_findings(data)
+            self.assertEqual([i["locations"][0]["line"] for i in errors], [3, 4, 5])
+
+    def test_local_fragment_checks(self):
+        for key in ("start", "海", "café"):
+            body = f'<p id="{key}"><a href="#{key}">self</a></p>'
+            self.check({**book(), CHAPTER: page(body), NAV: book()[NAV].replace("#start", "#" + key)})
+        for key in ("a[b]", "a%ZZ", "a^b"):
+            body = f'<p id="start"/><p id="{key}"><a href="#{key}">self</a></p>'
+            self.check({**book(), CHAPTER: page(body)}, "RSC-020")
+        body = '<p id="start"><a href="#st%61rt">Go</a></p>'
+        self.check({**book(), CHAPTER: page(body)})
+        body = '<p id="start"><a href="#start">Go</a></p>'
+        self.check({**book(), CHAPTER: page(body, '<base href="../nav.xhtml"/>')}, "RSC-012")
+
     def test_metadata_and_spine(self):
         edits = [
             ('version="3.0"', 'version="4.0"', "OPF-001"),

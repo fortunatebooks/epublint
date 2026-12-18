@@ -107,6 +107,25 @@ Issue* Log::add(Severity s, const char* code, View path, Pos pos, View message) 
     return slot;
 }
 
+void Log::stopped(const Stop& stop) {
+    if (add(stop.severity, stop.code, stop.path, stop.pos, stop.reason)) return;
+    // A previous fatal finding can already fill the last reserved slot. Keep
+    // the actual reason this check stopped, even when the sample is full.
+    auto target = issues.rbegin();
+    for (auto it = issues.rbegin(); it != issues.rend(); ++it)
+        if (it->severity > target->severity) target = it;
+    if (target->severity >= stop.severity)
+        *target = {stop.severity,
+                   stop.code,
+                   clean_utf8(View(stop.path).substr(0, 1024)),
+                   stop.reason,
+                   stop.pos,
+                   {},
+                   {},
+                   {},
+                   {}};
+}
+
 void Log::take_issues(Log& other) {
     // Only the report owns details after local validation. Retaining a sample
     // per chapter would defeat the book-wide limit on heavily malformed input.

@@ -1,4 +1,5 @@
 #pragma once
+#include "identifiers.hpp"
 #include "url.hpp"
 #include "xml.hpp"
 
@@ -45,18 +46,20 @@ enum class Role : unsigned char {
     other
 };
 
+// Refer to slices by offset so moving the character buffer invalidates no
+// references. A reference with no media type costs no second string object.
 struct Ref {
-    std::string url;
+    u32 start, split, end;
     Pos pos;
     Role role;
-    bool fallback = false;
-    std::string type;
+    bool fallback;
     u32 group = 0;
 };
 
 struct Summary : Log {
-    Map<u32> ids;
+    Identifiers ids;
     std::vector<Ref> refs;
+    std::string targets;
     std::string ncx_uid, base, viewport;
     Pos viewport_pos;
     size_t base_from = 0;
@@ -73,6 +76,10 @@ struct Summary : Log {
         slot = text;
     }
 
+    View url_of(const Ref& ref) const { return View(targets).substr(ref.start, ref.split - ref.start); }
+
+    View type_of(const Ref& ref) const { return View(targets).substr(ref.split, ref.end - ref.split); }
+
     void ref(View url, Pos pos, Role role, View type = {}, bool fallback = false) {
         // Data URLs can be megabytes long. Only the scheme and media type are useful.
         url = trim(url);
@@ -81,7 +88,12 @@ struct Summary : Log {
             url = url.substr(0, std::min<size_t>(256, url.find(',')));
         }
         cost.charge(url.size() + type.size());
-        refs.push_back({std::string(url), pos, role, fallback, std::string(type)});
+        // cost.charge bounds the combined text well below the 32-bit offset limit.
+        const auto start = u32(targets.size());
+        targets += url;
+        const auto split = u32(targets.size());
+        targets += type;
+        refs.push_back({start, split, u32(targets.size()), pos, role, fallback});
     }
 };
 

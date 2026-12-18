@@ -146,10 +146,19 @@ struct Stop {
     const char* reason;
     std::string path{};
     Severity severity = Severity::fatal;
+    Pos pos{};
+
+    // Add context outside the parser callbacks, where allocation can throw safely.
+    void locate(View file, Pos at = {}) {
+        if (path.empty()) {
+            path.assign(file.substr(0, 1024));
+            pos = at;
+        }
+    }
 };
 
-[[noreturn]] inline void limit(const char* what) {
-    throw Stop{"LINT-001", what};
+[[noreturn]] inline void limit(const char* what, View path = {}, Pos pos = {}) {
+    throw Stop{"LINT-001", what, std::string(path.substr(0, 1024)), Severity::fatal, pos};
 }
 
 struct Log {
@@ -158,6 +167,7 @@ struct Log {
     u64 accessibility_errors = 0, accessibility_warnings = 0;
     bool truncated = false, accessibility = false;
     Issue* add(Severity s, const char* code, View path, Pos pos, View message);
+    void stopped(const Stop& stop);
     void take_issues(Log& other);
 
   private:
@@ -219,9 +229,12 @@ struct Report : Log {
 struct Budget {
     size_t records = 0, bytes = 0;
 
+    bool fits(const Budget& cost) const {
+        return cost.records <= max_records - records && cost.bytes <= 48 * MiB - bytes;
+    }
+
     void charge(size_t n, size_t count = 1) {
-        if (count > max_records - records || n > 48 * MiB - bytes)
-            limit("Too many identifiers, references or metadata values.");
+        if (!fits({count, n})) limit("Too many identifiers, references or metadata values.");
         records += count;
         bytes += n;
     }

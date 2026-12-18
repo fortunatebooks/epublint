@@ -78,7 +78,7 @@ void check_path(Context c) {
         path.find('\\') != View::npos || path.find("//") != View::npos)
         throw Stop{"PKG-009", "Unsafe or empty archive path.", std::string(path)};
     if (!utf8(path)) throw Stop{"PKG-027", "Invalid UTF-8 archive path."};
-    if (path.size() > max_token) limit("Archive path is too long.");
+    if (path.size() > max_token) limit("Archive path is too long.", path);
     if (path.find(' ') != View::npos)
         c.warn("PKG-010", "Spaces in file names can cause compatibility problems.");
     for (View rest = path; !rest.empty();) {
@@ -100,9 +100,9 @@ constexpr size_t slab = 64 * KiB;
 
 // Independent caps keep the two reusable payload buffers within 9 MiB even
 // when the largest packed and expanded members are different entries.
-bool contiguous(const Entry& e) {
+bool contiguous(const Entry& e, size_t buffer_limit) {
     if (!e.method) return e.size <= slab;
-    return e.size <= 6 * MiB && e.packed <= 3 * MiB &&
+    return e.size <= buffer_limit && e.packed <= 3 * MiB &&
            (e.size <= 2 * MiB || e.packed * 20ULL <= e.size * 19ULL);
 }
 } // namespace
@@ -248,7 +248,10 @@ void Archive::directory() {
     if (u16(tail, p + 4) || u16(tail, p + 6) || u16(tail, p + 8) != u16(tail, p + 10))
         bad("Split ZIP archives are not supported.");
     u64 count = u16(tail, p + 10), length = le32(tail, p + 12), offset = le32(tail, p + 16);
-    if (count == UINT16_MAX || length == UINT32_MAX || offset == UINT32_MAX) {
+    // A classic ZIP may have exactly 65,535 entries. At that boundary the
+    // count alone is ambiguous. A directory ending at the classic end record
+    // leaves no room for a ZIP64 record and locator.
+    if ((count == UINT16_MAX && offset + length != end) || length == UINT32_MAX || offset == UINT32_MAX) {
         if (end < 20) bad("Missing ZIP64 locator.");
         auto locator = file_.read(end - 20, 20, header_);
         if (le32(locator, 0) != 0x07064b50 || le32(locator, 4) || le32(locator, 16) != 1)
@@ -259,6 +262,10 @@ void Archive::directory() {
         if (le32(z, 0) != 0x06064b50 || le64(z, 4) < 44 || le64(z, 4) != end - 20 - at - 12 ||
             le32(z, 16) || le32(z, 20) || le64(z, 24) != le64(z, 32))
             bad("Invalid ZIP64 directory.");
+        if ((count != UINT16_MAX && count != le64(z, 32)) ||
+            (length != UINT32_MAX && length != le64(z, 40)) ||
+            (offset != UINT32_MAX && offset != le64(z, 48)))
+            bad("Classic and ZIP64 directory records disagree.");
         count = le64(z, 32);
         length = le64(z, 40);
         offset = le64(z, 48);
@@ -285,7 +292,7 @@ void Archive::directory() {
         extended(dir.substr(46 + names, extras), size, compressed, at, disk);
         if (disk) bad("Multi-disk ZIP entry.", path);
         if (size > 256 * MiB || compressed > 257 * MiB || (total += size) > 2048ULL * MiB)
-            limit("Expanded ZIP exceeds the per-entry or total byte budget.");
+            limit("Expanded ZIP exceeds the per-entry or total byte budget.", path);
         bounds(at, 30 + compressed, offset);
         u32 flags = u16(dir, 8), method = u16(dir, 10);
         if (flags & (1u | 32u | 64u | 8192u))
@@ -392,7 +399,8 @@ View Archive::packed(const Entry& e) {
     return file_.read(e.start, e.packed, compressed_);
 }
 
-void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded) {
+void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded,
+                      size_t buffer_limit) {
     if (auto files = file_.resources()) {
         if (loaded)
             sink(*loaded);
@@ -407,7 +415,7 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         crc = libdeflate_crc32(crc, part.data(), part.size());
         sink(part);
     };
-    if (contiguous(e)) {
+    if (contiguous(e, buffer_limit)) {
         auto bytes = loaded ? *loaded : packed(e);
         if (!e.method)
             send(bytes);
@@ -455,6 +463,7 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
             if (result == Z_STREAM_END) break;
         }
         if (z.total_in != e.packed) bad("Trailing bytes after Deflate stream.", e.path);
+        if (!produced && !e.size) send({});
     }
     if (produced != e.size || crc != e.crc) bad("ZIP size or CRC check failed.", e.path);
 }

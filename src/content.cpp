@@ -53,11 +53,7 @@ struct DocumentReader final : Visitor {
     std::string time_text;
     size_t time_depth = 0;
     // These references resolve within a single document and die with the reader.
-    // While parsing, each ID indexes its own first location for duplicate diagnostics.
-    // An SVG element may have both id and xml:id. Give them one reading position
-    // when parsing ends. References to unordered_map entries survive a rehash.
     std::vector<Pos> first_ids;
-    std::vector<std::pair<u32*, u32>> aliases;
     std::vector<std::pair<std::string, Pos>> local_targets;
 
     struct HeaderTarget {
@@ -78,17 +74,16 @@ struct DocumentReader final : Visitor {
         if (doc.accessibility) audit = std::make_unique<Accessibility>(*this);
     }
 
-    void id(View key, u32 element_order) {
+    void id(View key) {
         if (key.empty() || std::any_of(key.begin(), key.end(), space) ||
             ((!v3 || media != xhtml) && !ncname(key)))
             syntax("Invalid identifier " + quote(key) + ".");
         doc.cost.charge(key.size());
-        auto [entry, added] = doc.ids.emplace(key, u32(first_ids.size() + 1));
+        auto [index, added] = doc.ids.insert(key, sequence);
         if (added) {
             first_ids.push_back(pos());
-            if (entry->second != element_order) aliases.emplace_back(&entry->second, element_order);
         } else {
-            auto& first = first_ids[entry->second - 1];
+            auto& first = first_ids[index];
             if (first.line) {
                 err("RSC-005", "ID " + quote(key) + " is also used later in this file.", first);
                 first = {}; // Report the first occurrence only once.
@@ -164,7 +159,6 @@ struct DocumentReader final : Visitor {
 
     void attributes(Attrs a, Frame& f, const rules::Rule& rule = {}) {
         View lang, xml_lang;
-        const u32 element_order = u32(first_ids.size() + 1);
         if (depth == 1 && v3) {
             if (auto declarations = a.get("prefix", ns_epub); declarations.data())
                 declare_prefixes(*this, pos(), declarations, prefixes);
@@ -201,7 +195,7 @@ struct DocumentReader final : Visitor {
                     err("HTM_054", "This custom attribute uses a reserved namespace domain.", pos());
             }
             if (k == "id" && (key.uri.empty() || key.uri == ns_xml))
-                id(v, element_order);
+                id(v);
             else if (!v3 && key.uri.empty() && one_of(k, "link", "vlink", "alink", "bgcolor", "text"))
                 syntax("Obsolete presentational attribute " + quote(k) + ".");
             else if (k == "lang") {
@@ -932,7 +926,6 @@ struct DocumentReader final : Visitor {
     void finish() override {
         // Don't ask for a title, body, or navigation on an unrelated root.
         if (wrong_root) return;
-        for (auto [id_position, order] : aliases) *id_position = order;
         if (audit) audit->finish(navigation, doc.landmarks);
         for (const auto& [target, where, table] : header_targets) {
             auto it = table_headers.find(target);

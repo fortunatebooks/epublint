@@ -166,7 +166,7 @@ struct Publication {
                     old.summary->accessibility == (report.accessibility && content_type(item.type)) &&
                     old.v3 == v3 && old.navigation == nav && old.type == item.type &&
                     old.method == e.method && old.size == e.size && old.crc == e.crc &&
-                    old.packed == *packed) {
+                    budget.fits(old.summary->cost) && old.packed == *packed) {
                     auto result = old.summary;
                     ++report.cache_hits;
                     retain(item, std::move(old));
@@ -175,9 +175,23 @@ struct Publication {
             }
         }
         auto doc = std::make_shared<Summary>();
+        // Apply the remaining book budget while parsing, not after allocating
+        // another chapter's worth of storage. If a cached chapter no longer
+        // fits, parse it again to report the same location as a fresh check.
+        doc->cost = budget;
         doc->v3 = v3;
         doc->accessibility = report.accessibility && content_type(item.type);
-        analyze(item, v3, *doc, packed, prefix);
+        try {
+            analyze(item, v3, *doc, packed, prefix);
+        } catch (Stop& stop) {
+            // A limit or an integrity error can follow useful local findings.
+            // Report them once and never cache a partially read document.
+            stop.locate(item.path);
+            report.take_issues(*doc);
+            throw;
+        }
+        doc->cost.records -= budget.records;
+        doc->cost.bytes -= budget.bytes;
         if (!doc->issues.empty())
             report.take_issues(*doc);
         else if (eligible)
@@ -235,7 +249,7 @@ struct Publication {
             if (book.find(item.path) != &item) continue;
             seen.emplace(item.entry);
             if ((work += item.entry->size) > 2048ULL * MiB)
-                limit("Renditions exceed the processing budget.");
+                limit("Renditions exceed the processing budget.", item.path);
             if (ocf.obfuscated.contains(item.path) &&
                 !one_of(item.type, "font/ttf", "font/otf", "font/woff", "font/woff2", "font/collection",
                         "application/font-sfnt", "application/font-woff", "application/vnd.ms-opentype")) {
@@ -435,7 +449,8 @@ void Publication::graph(Package& book) {
             // Earlier head links were encountered before the base declaration.
             bool use_base = !doc.base.empty() && size_t(&r - doc.refs.data()) >= doc.base_from;
             View origin = use_base ? View(base.path) : View(item.path);
-            return resolve(c, r.pos, origin, r.url, book.v3, use_base && base.scheme == Scheme::remote);
+            return resolve(c, r.pos, origin, doc.url_of(r), book.v3,
+                           use_base && base.scheme == Scheme::remote);
         };
         std::array<std::pair<u32, u32>, 2> last{};
         std::unordered_set<u32> audio_groups;
@@ -447,6 +462,15 @@ void Publication::graph(Package& book) {
                     audio_groups.insert(ref.group);
             }
         for (const auto& r : doc.refs) {
+            const auto hint = doc.type_of(r);
+            // A simple local fragment already found in this content document
+            // needs neither a copied path nor a manifest lookup. Let the full
+            // resolver handle missing targets, escapes, bases and URL errors.
+            const auto raw = doc.url_of(r);
+            if (r.role == Role::link && hint.empty() && doc.base.empty() && raw.starts_with('#') &&
+                content_type(item.type) && raw.find_first_of("%[]<>\"{}|^` \t\r\n\\") == View::npos &&
+                doc.ids.contains(raw.substr(1)))
+                continue;
             auto target = resolve_ref(r);
             if (target.scheme == Scheme::invalid) {
                 // An invalid resource URL makes an unused remote-resources
@@ -484,8 +508,8 @@ void Publication::graph(Package& book) {
                     }
                     continue;
                 }
-                if (!book.v3 || !allowed_remote(role, dest ? View(dest->type) : View(r.type))) {
-                    c.err("RSC-006", "This resource must be inside the EPUB: " + quote(r.url) + ".", r.pos);
+                if (!book.v3 || !allowed_remote(role, dest ? View(dest->type) : hint)) {
+                    c.err("RSC-006", "This resource must be inside the EPUB: " + quote(raw) + ".", r.pos);
                     if (item.properties & Remote) actual |= Remote;
                     continue;
                 }
@@ -528,8 +552,7 @@ void Publication::graph(Package& book) {
                 if (dest != &item || role == Role::nav || role == Role::landmark || role == Role::page)
                     dest->linked = true;
             }
-            if (!r.type.empty() && trim(View(r.type).substr(0, r.type.find(';'))) != mime &&
-                role != Role::script)
+            if (!hint.empty() && trim(hint.substr(0, hint.find(';'))) != mime && role != Role::script)
                 c.warn("OPF-013", "Referenced media type differs from the manifest.", r.pos);
             if (role == Role::script && !javascript(mime))
                 c.err("RSC-034", "Scripts require JavaScript media types.", r.pos);
@@ -553,7 +576,7 @@ void Publication::graph(Package& book) {
             }
             if (role == Role::picture_image && !supported(type))
                 c.err("MED-003", "Use a core image type as picture fallback.", r.pos);
-            if (role == Role::picture_source && !supported(type) && r.type.empty())
+            if (role == Role::picture_source && !supported(type) && hint.empty())
                 c.err("MED_007", "Declare the source type for a foreign picture resource.", r.pos);
             if (!dest->fallback_core && !r.fallback) {
                 bool image = role == Role::image || role == Role::poster || role == Role::background;
@@ -573,8 +596,8 @@ void Publication::graph(Package& book) {
                 if (role == Role::overlay_text && (cfi || (!ncname(frag) && !svg_view))) {
                     c.warn(type == svg ? "MED_018" : "MED_017", "Unsupported overlay fragment.", r.pos);
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {
-                    auto found = dest->doc->ids.find(frag);
-                    if (found == dest->doc->ids.end()) {
+                    offset = dest->doc->ids.order(frag);
+                    if (!offset) {
                         auto issue = c.err(
                             "RSC-012", "No ID " + quote(frag) + " in " + quote(target.path) + ".", r.pos);
                         if (issue && target.path.size() <= 1024 && frag.size() <= 512) {
@@ -582,8 +605,7 @@ void Publication::graph(Package& book) {
                             issue->fragment = frag;
                             suggest(*issue, book, dest, tips, suggestion_budget);
                         }
-                    } else
-                        offset = found->second;
+                    }
                 }
             }
             if (role == Role::nav && dest->order != missing) {

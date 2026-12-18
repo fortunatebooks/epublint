@@ -54,7 +54,7 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3, bool remote_b
         result.path = s.substr(0, s.find_first_of(",;"));
         return result;
     }
-    if (s.size() > max_token) limit("URL exceeds validation limit.");
+    if (s.size() > max_token) limit("URL exceeds validation limit.", c.path, where);
     if (s.find_first_of("\r\n\t\\") != View::npos || s.find('\0') != View::npos)
         return invalid("RSC-020", "Invalid URL characters in");
     if (s.find(' ') != View::npos) c.err("RSC-020", "URL spaces must be percent-encoded.", where);

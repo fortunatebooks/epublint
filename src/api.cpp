@@ -28,13 +28,12 @@ epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
             lint::validate(source, *result, session ? &session->cache : nullptr);
         } catch (const std::filesystem::filesystem_error&) {
             result->failure = true;
-            result->add(lint::Severity::fatal, "LINT-002", {}, {},
-                        "Cannot read the publication directory.");
+            result->stopped({"LINT-002", "Cannot read the publication directory."});
             if (result->dependencies) result->dependencies->truncated = true;
             if (session) session->cache = {};
         } catch (const lint::Stop& e) {
             result->failure = lint::View(e.code) == "LINT-002";
-            result->add(e.severity, e.code, e.path, {}, e.reason);
+            result->stopped(e);
             if (result->dependencies) result->dependencies->truncated = true;
             if (session) session->cache = {};
         }

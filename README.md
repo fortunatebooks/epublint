@@ -241,12 +241,13 @@ can be borrowed directly. File input uses reusable read buffers so a large
 illustrated book does not have to be resident at once. When the ZIP directory
 search reads the entire file, subsequent reads borrow those same bytes.
 
-**Keep small resources fast and large resources bounded.** Stored entries
-can pass straight to a consumer. For common Deflate members up to 2 MiB the
-engine uses libdeflate and reuses its output buffer. It can extend that path
-to compressible members up to 6 MiB with at most 3 MiB of packed data. The
-two buffers grow independently and never need their old contents copied
-on growth. For larger documents we stream through zlib in 64 KiB blocks.
+**Keep small resources fast and large resources bounded.** The XML reader
+keeps a single buffer for small chapters and streams compressed documents
+over 1 MiB through zlib in 64 KiB blocks. A chapter with thousands of
+links can then release its text as we collect the targets. Other readers
+can use libdeflate for entries up to 2 MiB, or up to 6 MiB if the data
+compresses well and fits in a 3 MiB input buffer. Stored entries can pass
+straight to the consumer.
 
 **Verify large assets in parallel.** A font or image can have a valid
 signature and damaged bytes near the end. An optional adapter to the pinned

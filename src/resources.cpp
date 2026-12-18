@@ -138,9 +138,9 @@ u64 modified(const struct stat& st) {
 
 Resources::Member& Resources::add(View name, u64 size, View data) {
     if (name.size() > max_token || name.size() > 16 * MiB - path_bytes_ || items.size() >= max_entries)
-        limit("Too many or oversized resource names.");
+        limit("Too many or oversized resource names.", name);
     if (size > 256 * MiB || size > 2048ULL * MiB - bytes_)
-        limit("Resources exceed the per-entry or total byte budget.");
+        limit("Resources exceed the per-entry or total byte budget.", name);
     if (name.empty() || name.ends_with('/')) input_error("Expected a relative resource file name.", name);
     path_bytes_ += name.size();
     bytes_ += size;

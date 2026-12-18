@@ -154,7 +154,7 @@ Xml::~Xml() {
 }
 
 bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optional<View> loaded) {
-    if (entry.size > 64 * MiB) limit("XML document exceeds 64 MiB.");
+    if (entry.size > 64 * MiB) limit("XML document exceeds 64 MiB.", doc.path);
     if (!parser_)
         parser_ = XML_ParserCreateNS(nullptr, '\x1f');
     else if (!XML_ParserReset(parser_, nullptr))
@@ -188,7 +188,14 @@ bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optiona
         }
         left -= block.size();
         auto status = XML_Parse(parser_, block.data(), int(block.size()), left == 0);
-        if (callbacks.pending) std::rethrow_exception(callbacks.pending);
+        if (callbacks.pending) {
+            try {
+                std::rethrow_exception(callbacks.pending);
+            } catch (Stop& stop) {
+                stop.locate(doc.path, doc.pos());
+                throw;
+            }
+        }
         if (callbacks.abort) return;
         if (status != XML_STATUS_OK) {
             auto code = XML_GetErrorCode(parser_);
@@ -198,8 +205,15 @@ bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optiona
             callbacks.abort = true;
         }
     };
-    archive.consume(entry, feed, loaded);
-    if (!callbacks.abort) doc.finish();
-    return !callbacks.abort;
+    try {
+        // Expat can consume small blocks directly. On a chapter full of
+        // IDs, avoid retaining the entire expanded XML beside the index.
+        archive.consume(entry, feed, loaded, MiB);
+        if (!callbacks.abort) doc.finish();
+        return !callbacks.abort;
+    } catch (Stop& stop) {
+        stop.locate(doc.path);
+        throw;
+    }
 }
 } // namespace lint

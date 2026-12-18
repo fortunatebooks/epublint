@@ -50,6 +50,47 @@ class SessionTest(unittest.TestCase):
         self.assertEqual(*reports)
         return {m["ID"] for m in json.loads(reports[0])["messages"]}
 
+    def test_early_stop_clears_the_session(self):
+        deep = pack(changed(book(), CHAPTER, "</body>", "<div>" * 256 + "</div>" * 256 + "</body>"))
+        for data, code in [(b"", "PKG-008"), (b"x" * 70, "PKG-008"), (deep, "LINT-001")]:
+            self.validate(book(), 0, 3 if data != b"" else 0)
+            handle = check_ex(self.session, data, len(data), 4)
+            try:
+                self.assertEqual(status(handle), 1)
+                r = json.loads(report_json(handle))
+                self.assertTrue(r["dependencies"]["truncated"])
+                self.assertIn(code, {m["ID"] for m in r["messages"]})
+            finally:
+                report_free(handle)
+            self.assertEqual(self.validate(book(), 0, 0), set())
+
+    def test_changed_chapter_can_exhaust_budget_in_cached_navigation(self):
+        # The navigation document fits on its own. After the edit only the
+        # first part fits. A warm check must stop at the same link as a cold one.
+        links = '<li><a href="text/chapter.xhtml#start">One</a></li>\n'
+        data = changed(book(), NAV, "</ol>", links * 200 + "</ol>")
+        self.assertEqual(self.validate(data, 0, 0), set())
+        edited = changed(data, CHAPTER, "</body>", '<a href="#start"/>' * 499900 + "</body>")
+        packed = pack(edited)
+        reports = []
+        for session in (self.session, None):
+            handle = check(session, packed, len(packed))
+            self.assertTrue(handle)
+            try:
+                self.assertEqual(status(handle), 1)
+                # Only the stylesheet fits and is unchanged.
+                self.assertEqual(cache_hits(handle), 1 if session else 0)
+                reports.append(report_json(handle))
+            finally:
+                report_free(handle)
+        self.assertEqual(*reports)
+        issue = json.loads(reports[0])["messages"][-1]
+        self.assertEqual(issue["ID"], "LINT-001")
+        location = issue["locations"][0]
+        self.assertEqual(location["path"], NAV)
+        self.assertGreater(location["line"], 3)
+        self.assertEqual(self.validate(data, 0, 0), set())
+
     def test_region_rules_follow_the_manifest(self):
         plain = changed(book(), CHAPTER, "</body>", '<nav epub:type="region-based"/></body>')
         as_data = changed(plain, OPF, 'id="ch"', 'id="ch" properties="data-nav"')
