@@ -1,0 +1,39 @@
+name: Check the published Action
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make two original examples
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import sys
+          sys.path.insert(0, "tests")
+          from books import book, changed, NAV, pack
+          Path("Good Book.epub").write_bytes(pack(book()))
+          Path("broken.epub").write_bytes(pack(changed(book(), NAV, "#start", "#wrong")))
+          PY
+      - uses: ./
+        id: good
+        with:
+          file: Good Book.epub
+      - uses: ./
+        id: broken
+        continue-on-error: true
+        with:
+          file: broken.epub
+      - name: Check verdicts and findings
+        if: always()
+        env:
+          GOOD: ${{ steps.good.outputs.status }}
+          BAD: ${{ steps.broken.outputs.status }}
+          BROKEN: ${{ steps.broken.outcome }}
+          ERRORS: ${{ steps.broken.outputs.errors }}
+        run: test "$GOOD/$BAD/$BROKEN/$ERRORS" = "0/1/failure/1"

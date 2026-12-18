@@ -4,8 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 Find broken links, markup errors and packaging problems in EPUB 2 and
-EPUB 3 books. Check a file in your browser, run a batch in the terminal
-or validate an export inside your editor. All three work offline.
+EPUB 3 books. Drop a book into the Mac app or your browser, run a batch
+in the terminal or validate an export inside your editor. All work offline.
 
 **Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
 
@@ -20,7 +20,9 @@ The browser version checks one book at a time, up to 256 MiB.
 
 ### A tiny Mac app
 
-Drag a book into [EPUBLint for Mac](docs/mac.md) or press **⌘O**. The window
+[Download EPUBLint for Mac](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-macos-app.zip)
+for macOS 13 or later. Unzip it and drag EPUBLint into Applications.
+Drop a book onto the window or press **⌘O**. The [Mac app](docs/mac.md)
 shows the result, where each problem occurs and what you can do about it.
 You can copy the report or save it for your editor.
 
@@ -38,10 +40,19 @@ in the folder containing the program. Try the included sample first.
 | Linux | [x64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-linux-x64.tar.gz) · [Arm64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-linux-arm64.tar.gz) | `./epublint sample.epub` |
 
 Each package includes the standalone executable and an optional developer
-SDK with a native shared library, C and C++ headers and a Rust binding.
-The Windows and Mac downloads have no publisher signature. See
+SDK with a native shared library, C and C++ headers, and Rust and Python
+bindings. The Mac app and native binaries are signed and notarized.
+Windows binaries are unsigned. See
 [setup instructions and checksums](docs/downloads.md) or
 [all releases](https://github.com/fortunatebooks/epublint/releases).
+
+### Use it in your workflow
+
+* [Python](docs/integrations.md#python) and [Node.js](docs/integrations.md#nodejs) packages include the engine.
+* [VS Code](docs/integrations.md#visual-studio-code) checks saved books in the editor.
+* [GitHub Actions](docs/integrations.md#github-actions) can check an export during a build.
+* [Debian packages](docs/downloads.md#linux) install the CLI on x64 and Arm64.
+* [Repair tips](docs/integrations.md#translated-repair-tips) are available in German, Spanish and French.
 
 **Early release.** EPUBLint checks a growing set of rules. A clean result
 covers those rules only. Keep
@@ -289,6 +300,7 @@ no worker pool alive between validation calls.
 | `EPUBLINT_BUILD_TESTS` | ON | C and Python regression tests |
 | `EPUBLINT_BUILD_EXAMPLES` | OFF | C and C++ sample programs |
 | `EPUBLINT_LTO` | OFF | Link-time optimization in Release builds where supported |
+| `EPUBLINT_BUILD_MAC_APP` | OFF | Build the [native Mac app](docs/mac.md) |
 | `EPUBLINT_BUILD_WEB` | OFF | Compile the [offline browser module](docs/downloads.md#build-and-test-the-browser-edition) with Emscripten |
 | `EPUBLINT_SYSTEM_DEPS` | OFF | Use installed Expat 2.6+, zlib, libdeflate and utf8proc |
 | `EPUBLINT_WINDOWED_INFLATE` | ON | Bound binary decode buffers and enable temporary helpers with the pinned libdeflate |

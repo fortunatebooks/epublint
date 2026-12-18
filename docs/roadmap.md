@@ -38,9 +38,11 @@ An editor can now [check a folder or a collection of named buffers](embedding.md
 
 The optional [restart experiment](embedding.md#experiment-with-reopening-an-unchanged-book) remembers only clean, unchanged exports. For an edited chapter, a live session saves more work. Either way, check the finished archive before publication.
 
-## 0.6 — Make installation and integration simpler
+## 0.6 — Make installation and integration simpler · Released
 
-Priorities include signed Windows builds, notarized Mac downloads, Homebrew and WinGet packages, and convenient Python and JavaScript bindings. We'd also like a GitHub Action, an editor extension and translated diagnostics. Stable finding IDs should let integrations work across languages.
+[Version 0.6.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.6.0) adds a [Mac app](mac.md) with a single drop area and a report you can copy or save. The app and the native Mac tools are signed and notarized. Windows builds have verifiable GitHub build records. They still need a Windows publisher signature.
+
+There are [installable packages](integrations.md) for Python, Node.js, VS Code and Debian, a GitHub Action and [Homebrew and WinGet files](distribution.md) for packagers. Try the browser’s **Tips** menu or `--language fr` to read repair suggestions in another language. The original technical message stays next to the translation.
 
 ## 0.7 — Check more real-world EPUBs
 

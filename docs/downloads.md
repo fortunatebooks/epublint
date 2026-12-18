@@ -2,7 +2,8 @@
 
 Get the [latest release](https://github.com/fortunatebooks/epublint/releases/latest)
 or [browse past versions](https://github.com/fortunatebooks/epublint/releases).
-For a single book, the browser version is the simplest place to start.
+For a single book, use the [Mac app](mac.md) or the offline browser version.
+For Python, Node, VS Code or GitHub Actions see [integrations](integrations.md).
 
 ## Check an EPUB in a browser
 
@@ -52,6 +53,9 @@ type `powershell` in the File Explorer address bar and press Enter.
 .\epublint.exe "My Book.epub"
 ```
 
+The Windows binaries are unsigned. If your computer blocks an unsigned
+download, use the browser version or [build from source](../README.md#build-from-source).
+
 ### macOS
 
 The [universal archive](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-macos-universal.tar.gz)
@@ -64,9 +68,9 @@ space, drag the extracted folder into Terminal, then press Return.
 ./epublint "My Book.epub"
 ```
 
-The macOS and Windows downloads have no publisher signature or notarization.
-If your system prevents one from launching, use the browser edition or
-[build from source](../README.md#build-from-source).
+The Mac app, CLI and library are signed with Developer ID and notarized.
+The Mac app includes a stapled ticket. macOS may need an internet
+connection the first time it checks a command-line binary.
 
 ### Linux
 
@@ -87,6 +91,22 @@ cd epublint
 The sample should print `sample.epub: no errors`. Replace `"My Book.epub"`
 with your file path. Use `--help` for more options.
 
+### Debian and Ubuntu
+
+For a system-wide installation on Debian 12, Ubuntu 22.04 or a compatible
+newer distribution, choose the `.deb` from the [release](https://github.com/fortunatebooks/epublint/releases/latest)
+whose suffix matches `dpkg --print-architecture`. In the folder containing
+only the downloaded package for your machine, run the following commands.
+
+```sh
+sudo apt install ./epublint_*_"$(dpkg --print-architecture)".deb
+epublint --version
+```
+
+The package installs the CLI and license notices. Use the archive above
+if you also need the shared library. Remove the package with
+`sudo apt remove epublint`.
+
 ## Check your download
 
 Compare the SHA-256 value of your download with the corresponding line in
@@ -98,6 +118,13 @@ Substitute the archive name if you downloaded a native version.
 | Windows PowerShell | `Get-FileHash .\epublint.html -Algorithm SHA256` |
 | macOS | `shasum -a 256 epublint.html` |
 | Linux | `sha256sum epublint.html` |
+
+With the GitHub CLI you can also verify the build record for the
+Windows, Linux, browser, Node and VS Code downloads. For example, run
+`gh attestation verify epublint.html --repo fortunatebooks/epublint`.
+The [release guide](distribution.md) explains how to build the packages,
+verify signatures and generate Homebrew and WinGet files. The manifests in
+`epublint-packaging.zip` are provided for maintainers.
 
 ## Build and test the browser edition
 

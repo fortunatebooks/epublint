@@ -1,5 +1,9 @@
 # Checking a book on a Mac
 
+[Download the Mac app](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-macos-app.zip).
+Double-click the ZIP, drag EPUBLint to Applications and open it. The same
+download runs on Apple silicon and Intel Macs with macOS 13 or later.
+
 Drop one EPUB anywhere in the window. You can also choose **Open EPUB** in
 the File menu or use **Open With** in Finder. The book stays on your Mac.
 
