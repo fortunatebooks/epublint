@@ -33,7 +33,13 @@ struct PackageReader final : Visitor {
     Package& book;
     Budget& budget;
     Set ids, prefixes;
-    Map<double> durations;
+
+    struct Duration {
+        double seconds;
+        Pos where;
+    };
+
+    Map<Duration> durations;
     double total_seconds = 0;
     Pos total_at;
     bool durations_valid = true;
@@ -308,7 +314,7 @@ struct PackageReader final : Visitor {
                     total_seconds = seconds.value_or(0);
                     total_at = at;
                 } else if (refines.starts_with('#') && refines.size() > 1) {
-                    if (!durations.emplace(refines.substr(1), seconds.value_or(0)).second) {
+                    if (!durations.emplace(refines.substr(1), Duration{seconds.value_or(0), at}).second) {
                         err("RSC-005", "Provide only one duration for this media overlay.", at);
                         durations_valid = false;
                     }
@@ -711,16 +717,17 @@ void PackageReader::finish() {
                 err("RSC-005", "Media overlays require individual and total duration metadata.", item.pos);
                 durations_valid = false;
             } else
-                overlay_seconds += found_duration->second;
+                overlay_seconds += found_duration->second.seconds;
         }
     }
-    for (const auto& [key, _] : durations) {
-        if (const auto* target = book.identifier(key); target && target->type != smil)
-            err("RSC-005", "A duration must refine a media overlay.", target->pos);
+    for (const auto& [key, value_at] : durations) {
+        // An unknown package ID was reported with the other refinements above.
+        auto* target = book.identifier(key);
+        if (ids.contains(key) && (!target || target->type != smil))
+            err("RSC-005", "A duration must refine a media overlay.", value_at.where);
     }
     // EPUB 3.3 permits one second of rounding error in either direction.
-    if (overlays && durations.size() == overlays && durations_valid &&
-        std::abs(overlay_seconds - total_seconds) > 1.0L + 1e-9L)
+    if (overlays && durations_valid && std::abs(overlay_seconds - total_seconds) > 1.0L + 1e-9L)
         warn("MED_016", "Total duration differs from the sum of the media overlays by more than a second.",
              total_at);
     auto& items = book.items;

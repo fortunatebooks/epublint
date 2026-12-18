@@ -283,6 +283,22 @@ class CliTest(unittest.TestCase):
         self.check({**book(), CHAPTER: page("<div>" * 260 + "</div>" * 260)}, "LINT-001")
         self.check({**book(), CHAPTER: page('<p id="start">' + "文" * 200000 + "</p>")})
 
+    def test_stop_only_the_current_xml_file(self):
+        for v3, path, root in ((True, CONTROL, "container"), (True, OPF, "package"),
+                               (False, "EPUB/toc.ncx", "ncx")):
+            d = book(v3)
+            d[path] = f'<!DOCTYPE {root} [<!ENTITY x SYSTEM "urn:blocked">]>' + d[path]
+            self.assertEqual([m["ID"] for m in self.all_findings(d)], ["HTM-003"], path)
+
+    def test_missing_package_sections(self):
+        for version in (False, True):
+            for name in ("manifest", "spine"):
+                data = book(version)
+                opf = data[OPF]
+                data[OPF] = opf[:opf.index("<" + name)] + opf.split("</" + name + ">", 1)[1]
+                self.assertTrue(any(m["ID"] == "RSC-005" and "metadata, manifest and spine" in m["message"]
+                                    for m in self.all_findings(data)))
+
     def test_xml_text_and_css_encoding(self):
         d = book(False)
         legacy = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
@@ -360,6 +376,20 @@ class CliTest(unittest.TestCase):
         for bad in (one * 2 + total, one + total * 2, one + total + one.replace("#mo", "#ch")):
             self.check(overlay(bad), "RSC-005")
 
+        wrong_total = total.replace("60.2", "30")
+        for target in ("#uid", "#ch", "#absent"):
+            extra = one.replace("#mo", target)
+            findings = self.all_findings(overlay(one + wrong_total + "\n" + extra))
+            self.assertCountEqual([m["ID"] for m in findings], ["RSC-005", "MED_016"])
+            err = next(m for m in findings if m["ID"] == "RSC-005")
+            self.assertEqual(err["locations"][0]["line"], 6)
+        blocked = overlay(one + total)
+        blocked["EPUB/a.smil"] = ('<!DOCTYPE smil [<!ENTITY x SYSTEM "urn:blocked">]>'
+                                  + blocked["EPUB/a.smil"])
+        self.assertEqual([m["ID"] for m in self.all_findings(blocked)], ["HTM-003"])
+        not_targeted = changed(overlay(one + total), "EPUB/a.smil", "text/chapter.xhtml#start", "nav.xhtml")
+        self.check(not_targeted, "MED_013")
+
         data = changed(data, OPF, "</manifest>",
                        '<item id="mo2" href="b.smil" media-type="application/smil+xml"/>'
                        '<item id="ch2" href="text/next.xhtml" media-type="application/xhtml+xml" '
@@ -378,7 +408,8 @@ class CliTest(unittest.TestCase):
                            '<item id="art" href="art.svg" media-type="image/svg+xml"/></manifest>')
         original["EPUB/art.svg"] = '<svg xmlns="http://www.w3.org/2000/svg"><g/></svg>'
         for element in ('<img src="../art.svg" alt=""/>', '<object data="../art.svg"/>',
-                        '<iframe src="../art.svg"></iframe>'):
+                        '<iframe src="../art.svg"></iframe>', '<span style="background:url(../art.svg)"/>',
+                        '<video poster="../art.svg"/>'):
             data = changed(original, CHAPTER, "</p>", element + "</p>")
             self.check(data)
             self.check(changed(data, OPF, 'id="ch"', 'id="ch" properties="svg"'))
@@ -390,6 +421,17 @@ class CliTest(unittest.TestCase):
             errors = [i for i in self.all_findings(data) if i["ID"] == "RSC-005"]
             self.assertEqual([i["locations"][0]["line"] for i in errors], [3, 4, 5])
             self.assertTrue(all("start" in i["message"] for i in errors))
+
+    def test_order_is_per_element(self):
+        links = ''.join(f'<li><a href="text/chapter.xhtml#{key}">{key}</a></li>'
+                        for key in ("also", "start", "end"))
+        data = changed(book(), OPF, 'id="ch"', 'id="ch" properties="svg"')
+        data[NAV] = page(f'<nav epub:type="toc"><ol>{links}</ol></nav>')
+        for attrs in ('id="start" xml:id="also"', 'xml:id="also" id="start"'):
+            data[CHAPTER] = page(f'<svg xmlns="http://www.w3.org/2000/svg" {attrs}/>'
+                                 + '<p/>' * 100 + '<p id="end">End</p>')
+            self.check(data)
+            self.check(changed(data, NAV, "#also", "#end"), "NAV-011", warning=True)
 
     def test_optional_control_file(self):
         for name in ("signatures", "encryption"):
@@ -408,6 +450,7 @@ class CliTest(unittest.TestCase):
         self.check(dictionary("<article>" + term + "</article>"))
         self.check(dictionary("<article>" + term + short + "</article>"))
         for entry in (term, "<article>" + short + "</article>", "<article/>",
+                      "<article>" + term + "<div>" + short + "</div></article>",
                       "<article>" + term + short.replace('hidden=""', "") + "</article>"):
             self.check(dictionary(entry), "RSC-005")
 
@@ -426,12 +469,23 @@ class CliTest(unittest.TestCase):
         for valid in (link, link + follow, '<span>' + link * 2 + '</span>'):
             self.check(regions(valid))
         for invalid in ("", follow, link * 2, link + follow * 2, '<span>' + link + '</span>',
-                        '<span><b/>' + link + '</span>', '<a/>'):
+                        '<span><b/>' + link + '</span>', '<a/>', "text" + link, link + "text",
+                        '<span>x' + link * 2 + '</span>'):
             self.check(regions(invalid), "RSC-005")
+        for child in ("<template/>", '<svg xmlns="http://www.w3.org/2000/svg"/>'):
+            pair = regions("<span>" + child * 2 + "</span>")
+            empty = changed(regions(link), 'EPUB/regions.xhtml', '<li>' + link + '</li>', child)
+            for d in (pair, empty):
+                if child.startswith("<svg"):
+                    d = changed(d, OPF, 'properties="data-nav"', 'properties="data-nav svg"')
+                self.check(d, "RSC-005")
         self.check(regions(link.replace('</a>', '<b>Text</b></a>')), "RSC-017", warning=True)
 
     def test_fixed_layout_diagnostics(self):
         props = ["rendition:layout-pre-paginated", "rendition:layout-reflowable"]
+        global_fixed = changed(book(), OPF, "</metadata>",
+                               '<meta property="rendition:layout">pre-paginated</meta></metadata>')
+        self.check(changed(global_fixed, OPF, 'idref="ch"', 'idref="ch" properties="' + props[1] + '"'))
         for pair in (props, props[::-1]):
             data = changed(book(), OPF, 'idref="ch"', f'idref="ch" properties="{" ".join(pair)}"')
             self.assertEqual({m["ID"] for m in self.all_findings(data)}, {"RSC-005", "HTM-046"})

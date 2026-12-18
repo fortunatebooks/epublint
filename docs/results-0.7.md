@@ -18,7 +18,7 @@ We also fixed three problems that show up in less common kinds of books.
 
 * A dictionary check could apply to an ordinary article that happened to follow the dictionary. It now checks the direct entries of the [dictionary section](https://idpf.org/epub/dict/). A definition in a condensed entry alone is insufficient.
 * A [region navigation](https://idpf.org/epub/renditions/region-nav/) link can point to a single area of a page or form part of a pair across a spread. We check each list item and report where its structure breaks.
-* An EPUB can declare the [SVG property](https://www.w3.org/TR/epub-33/#svg) for an SVG embedded by reference through an object or iframe. We used to call that property unused.
+* An EPUB can declare the [SVG property](https://www.w3.org/TR/epub-33/#svg) for an SVG embedded by reference through an object, an iframe, a video poster or a background in inline CSS. We used to call that property unused.
 
 For read-along books, `MED_016` warns when the total duration differs from the sum of the individual media overlay durations by [more than one second](https://www.w3.org/TR/epub-33/#total-duration). A difference of exactly one second is fine. If an individual time is missing or malformed, fix that first.
 

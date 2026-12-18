@@ -601,8 +601,11 @@ void Publication::graph(Package& book) {
             if (!item.linear && !item.linked && !scripted)
                 pkg.err("OPF-096", "No link reaches the non-linear resource " + quote(item.path) + ".",
                         item.pos);
-            if (!item.overlay.empty() && !overlays.contains(item.id))
-                pkg.err("MED_013", "The designated overlay does not target this document.", item.pos);
+            if (!item.overlay.empty() && !overlays.contains(item.id)) {
+                const auto* overlay = book.identifier(item.overlay);
+                if (overlay && overlay->type == smil && overlay->doc && overlay->doc->parsed)
+                    pkg.err("MED_013", "The designated overlay does not target this document.", item.pos);
+            }
         }
     for (const auto& collection : book.collections) {
         bool has_dictionary = false;

@@ -18,7 +18,8 @@ struct Frame {
     u32 flags = 0, ancestors = 0, children = 0;
     Role links = Role::link;
     bool text = false, label = false, list = false, fallback = false, dictionary_entry = false;
-    bool dictionary = false, has_entry = false, condensed = false;
+    bool dictionary = false, in_dictionary = false, has_entry = false, condensed = false;
+    bool direct_text = false;
     u32 reference = missing, group = 0, table = 0;
 };
 
@@ -52,9 +53,11 @@ struct DocumentReader final : Visitor {
     std::string time_text;
     size_t time_depth = 0;
     // These references resolve within a single document and die with the reader.
-    // The book only needs the ordinal of each ID to check reading order.
-    // Keep its first location until this document closes, then discard it.
+    // While parsing, each ID indexes its own first location for duplicate diagnostics.
+    // An SVG element may have both id and xml:id. Give them one reading position
+    // when parsing ends. References to unordered_map entries survive a rehash.
     std::vector<Pos> first_ids;
+    std::vector<std::pair<u32*, u32>> aliases;
     std::vector<std::pair<std::string, Pos>> local_targets;
 
     struct HeaderTarget {
@@ -75,7 +78,7 @@ struct DocumentReader final : Visitor {
         if (doc.accessibility) audit = std::make_unique<Accessibility>(*this);
     }
 
-    void id(View key) {
+    void id(View key, u32 element_order) {
         if (key.empty() || std::any_of(key.begin(), key.end(), space) ||
             ((!v3 || media != xhtml) && !ncname(key)))
             syntax("Invalid identifier " + quote(key) + ".");
@@ -83,6 +86,7 @@ struct DocumentReader final : Visitor {
         auto [entry, added] = doc.ids.emplace(key, u32(first_ids.size() + 1));
         if (added) {
             first_ids.push_back(pos());
+            if (entry->second != element_order) aliases.emplace_back(&entry->second, element_order);
         } else {
             auto& first = first_ids[entry->second - 1];
             if (first.line) {
@@ -160,6 +164,7 @@ struct DocumentReader final : Visitor {
 
     void attributes(Attrs a, Frame& f, const rules::Rule& rule = {}) {
         View lang, xml_lang;
+        const u32 element_order = u32(first_ids.size() + 1);
         if (depth == 1 && v3) {
             if (auto declarations = a.get("prefix", ns_epub); declarations.data())
                 declare_prefixes(*this, pos(), declarations, prefixes);
@@ -196,7 +201,7 @@ struct DocumentReader final : Visitor {
                     err("HTM_054", "This custom attribute uses a reserved namespace domain.", pos());
             }
             if (k == "id" && (key.uri.empty() || key.uri == ns_xml))
-                id(v);
+                id(v, element_order);
             else if (!v3 && key.uri.empty() && one_of(k, "link", "vlink", "alink", "bgcolor", "text"))
                 syntax("Obsolete presentational attribute " + quote(k) + ".");
             else if (k == "lang") {
@@ -358,6 +363,22 @@ struct DocumentReader final : Visitor {
             syntax("EPUB 2 requires a block-level child here.");
     }
 
+    // Test the expanded name before dispatching to the HTML, SVG or MathML
+    // reader. Only XHTML links and list items count in a region map.
+    void region_child(Frame& parent, QName child) {
+        if (parent.tag == Nav && child.is(ns_html, "ol"))
+            parent.list = true;
+        else if (parent.tag == Ol && !child.is(ns_html, "li"))
+            syntax("A region list may only contain list items.");
+        else if (parent.tag == Li) {
+            if (parent.children == 1)
+                parent.label = child.is(ns_html, "a") || child.is(ns_html, "span");
+            else if (parent.children > 2 || !child.is(ns_html, "ol"))
+                syntax("A region link may only be followed by one ordered list.");
+        } else if (parent.tag == Span && frames[depth - 2].tag == Li && !child.is(ns_html, "a"))
+            syntax("A paired region can contain only links.");
+    }
+
     void navigation_structure(Frame& parent, Frame& f, Attrs a) {
         if (f.tag == Nav) {
             auto types = a.get("type", ns_epub);
@@ -377,20 +398,7 @@ struct DocumentReader final : Visitor {
             } else if (navigation && types.empty())
                 syntax("Navigation sections need an epub:type.");
         }
-        if (f.links == Role::region) {
-            if (!data_navigation) return; // The manifest check reports HTM-052.
-            // A synthetic region pairs two adjacent targets inside a span.
-            // Its anchors need no text. Ordinary TOC labelling rules don't apply.
-            if (parent.tag == Li && parent.children == 1)
-                parent.label = f.tag == A || f.tag == Span;
-            else if (parent.tag == Li && (parent.children > 2 || f.tag != Ol))
-                syntax("A region link may only be followed by one ordered list.");
-            else if (parent.tag == Nav && f.tag == Ol)
-                parent.list = true;
-            else if (parent.tag == Span && frames[depth - 2].tag == Li && f.tag != A)
-                syntax("A paired region can contain only links.");
-            return;
-        }
+        if (f.links == Role::region) return;
         if (!navigation || f.links == Role::link) return;
         if (parent.tag == Nav) {
             if (f.tag == Ol) {
@@ -756,10 +764,12 @@ struct DocumentReader final : Visitor {
         auto& f = frames[depth];
         f = {};
         f.links = parent.links;
+        f.in_dictionary = parent.dictionary || parent.in_dictionary;
         f.condensed = parent.condensed;
         f.table = parent.table;
         f.ancestors = parent.ancestors | parent.flags;
         ++parent.children;
+        if (data_navigation && parent.links == Role::region) region_child(parent, n);
         if (time_depth) syntax("A time element without datetime must contain only text.");
         if (parent.tag == SvgTitle && n.uri != ns_html) syntax("SVG title element children must be XHTML.");
         if (parent.tag == ForeignObject && n.uri != ns_html)
@@ -776,11 +786,13 @@ struct DocumentReader final : Visitor {
             }
         }
         if (n.uri == ns_html) {
-            if (doc.dictionary && n.local == "aside" && has(a.get("type", ns_epub), "condensed-entry")) {
+            if (n.local == "aside" && has(a.get("type", ns_epub), "condensed-entry")) {
+                if (!parent.dictionary_entry)
+                    syntax("A condensed entry must be a direct child of a dictionary article.");
                 f.condensed = true;
                 if (!a.contains("hidden")) syntax("A condensed dictionary entry must be hidden.");
             }
-            if (doc.dictionary && n.local == "dfn" && !f.condensed) {
+            if (f.in_dictionary && n.local == "dfn" && !f.condensed) {
                 for (size_t k = depth - 1; k > 0; --k)
                     if (frames[k].dictionary_entry) {
                         frames[k].label = true;
@@ -850,16 +862,18 @@ struct DocumentReader final : Visitor {
         }
         // Most text nodes are prose. Only test the first non-blank run for a
         // content constraint or an accessible label, and never copy prose.
-        if (frame.text) return;
         auto t = frame.tag;
-        bool block_only = t == Html || t == Head || t == Ol || t == Ul || t == Tr || t == Table ||
-                          t == Rows || (frame.flags & rules::Empty) ||
+        bool region_structure = data_navigation && frame.links == Role::region &&
+                                (t == Nav || t == Li || (t == Span && frames[depth - 1].tag == Li));
+        if (frame.direct_text) return;
+        bool block_only = region_structure || t == Html || t == Head || t == Ol || t == Ul || t == Tr ||
+                          t == Table || t == Rows || (frame.flags & rules::Empty) ||
                           (!v3 && (t == Body || t == Blockquote));
         if (!block_only && !navigation && frame.links != Role::region && t != Text && t != Title &&
             t != Object)
             return;
         if (!has_text(s)) return;
-        frame.text = true;
+        frame.direct_text = frame.text = true;
         if (block_only) syntax("Text is not permitted directly in this element.");
     }
 
@@ -919,6 +933,7 @@ struct DocumentReader final : Visitor {
     void finish() override {
         // Don't ask for a title, body, or navigation on an unrelated root.
         if (wrong_root) return;
+        for (auto [id_position, order] : aliases) *id_position = order;
         if (audit) audit->finish(navigation, doc.landmarks);
         for (const auto& [target, where, table] : header_targets) {
             auto it = table_headers.find(target);
