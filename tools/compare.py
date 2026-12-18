@@ -95,9 +95,56 @@ def compare(reference, actual, *, differences=False):
             "books_with_extra_code": dict(extra.most_common())}
 
 
+def package_version(path):
+    """Group a test corpus by the declared OPF version, independently of either verdict."""
+    from io import BytesIO
+    import xml.etree.ElementTree as xml
+    from zipfile import BadZipFile, ZipFile
+    from zlib import error as DeflateError
+
+    # This is a label for known test data, outside timed runs. Avoid extracting
+    # publications or including their paths or titles in the results.
+    unknown = "unclassified"
+    try:
+        with ZipFile(path) as archive:
+            with archive.open("META-INF/container.xml") as stream:
+                container = xml.fromstring(stream.read(128 * 1024))
+            versions = set()
+            for root in container.iter("{urn:oasis:names:tc:opendocument:xmlns:container}rootfile"):
+                if root.get("media-type") != "application/oebps-package+xml":
+                    continue
+                with archive.open(root.attrib["full-path"]) as stream:
+                    first = BytesIO(stream.read(64 * 1024))
+                _, package = next(xml.iterparse(first, events=("start",)))
+                if package.tag != "{http://www.idpf.org/2007/opf}package":
+                    return unknown
+                versions.add(package.get("version"))
+            if versions == {"2.0"}:
+                return "2.0"
+            if versions == {"3.0"}:
+                return "3.0"
+    except (BadZipFile, DeflateError, EOFError, LookupError, OSError, RuntimeError,
+            StopIteration, ValueError, xml.ParseError):
+        pass
+    return unknown
+
+
+def by_version(reference, actual, versions):
+    if len(versions) != len(reference) or len(versions) != len(actual):
+        raise ValueError("Expected one version label per input")
+    groups = {}
+    for version, ref, got in zip(versions, reference, actual):
+        expected, measured = groups.setdefault(version, ([], []))
+        expected.append(ref)
+        measured.append(got)
+    return {key: compare(*rows) for key, rows in groups.items()}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--epublint", default="epublint")
+    ap.add_argument("--by-version", action="store_true",
+                    help="Break down a trusted test corpus by declared OPF version")
     ap.add_argument("--differences", action="store_true",
                     help="Include one-based input numbers, verdicts and per-code count differences")
     ap.add_argument("--require-verdict-match", action="store_true",
@@ -109,8 +156,14 @@ def main():
     args = ap.parse_args()
     paths = input_paths(args.paths)
     ref, _ = parse_oracle(args.oracle)
+    versions = [package_version(p) for p in paths] if args.by_version else None
+
     def run_comparison(command, rust=False):
-        return compare(ref, read_reports(binary(command), paths, rust), differences=args.differences)
+        actual = read_reports(binary(command), paths, rust)
+        result = compare(ref, actual, differences=args.differences)
+        if versions is not None:
+            result["by_version"] = by_version(ref, actual, versions)
+        return result
 
     result = {"epublint": run_comparison(args.epublint)}
     if args.epubveri:

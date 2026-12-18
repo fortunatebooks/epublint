@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 
-from books import CHAPTER, book, changed, pack
+from books import CHAPTER, CONTROL, OPF, book, changed, encrypted, pack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import additional_samples
@@ -112,6 +112,53 @@ class ToolingTest(unittest.TestCase):
         report["all"]["wall_ms"]["epublint"]["median"] = 5
         self.assertEqual(len(benchmark.check_gate(report)), 2)
 
+    def test_comparison_by_version(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "sample.epub"
+            extra = '<rootfile full-path="other.opf" media-type="application/oebps-package+xml"/>'
+            mixed = changed(book(), CONTROL, "</rootfiles>", extra + "</rootfiles>")
+            mixed["other.opf"] = book(False)[OPF]
+            for expected, data in [("2.0", book(False)), ("3.0", book()), ("unclassified", mixed),
+                                   ("unclassified", {**book(), CONTROL: "<bad>"}),
+                                   ("unclassified", {**book(), OPF: "<package/>"})]:
+                target.write_bytes(pack(data))
+                self.assertEqual(compare.package_version(target), expected)
+            target.write_bytes(b"truncated")
+            self.assertEqual(compare.package_version(target), "unclassified")
+        clean, broken = Counter(), Counter({"ERROR:RSC-005": 1})
+        stats = compare.by_version([clean, clean, broken], [clean, broken, broken],
+                                   ["2.0", "3.0", "3.0"])
+        self.assertEqual(stats["2.0"]["same_verdict"], 1)
+        self.assertEqual(stats["3.0"]["books"], 2)
+        self.assertEqual(stats["3.0"]["false_positives"], 1)
+        self.assertRaises(ValueError, compare.by_version, [clean], [clean], [])
+
+    def test_compare_command_groups_versions_without_printing_paths(self):
+        with tempfile.TemporaryDirectory() as folder:
+            data = Path(folder)
+            paths = [data / "private-2.epub", data / "private-3.epub"]
+            for v3, path in enumerate(paths):
+                path.write_bytes(pack(book(v3)))
+            oracle = data / "references.tsv"
+            oracle.write_text("1\t\n1\t\n", encoding="utf8")
+            out = subprocess.check_output([sys.executable, compare.__file__, "--epublint", cli,
+                                           "--by-version", "--oracle", oracle],
+                                          input="".join(str(p) + "\n" for p in paths).encode("utf8"))
+            groups = json.loads(out)["epublint"]["by_version"]
+            self.assertEqual({v: item["same_verdict"] for v, item in groups.items()}, {"2.0": 1, "3.0": 1})
+            self.assertNotIn(b"private", out)
+
+    def test_cache_requires_known_complete_result(self):
+        result = {"checker": {"nError": 0, "nFatal": 0, "nWarning": 0}, "messages": []}
+        self.assertFalse(recheck.reusable(0, result))
+        result.update(schemaVersion=1, validation={"status": 0, "complete": False})
+        self.assertFalse(recheck.reusable(0, result))
+        result["validation"]["complete"] = True
+        self.assertTrue(recheck.reusable(0, result))
+        self.assertFalse(recheck.reusable(2, result))
+        result["schemaVersion"] = 2
+        self.assertFalse(recheck.reusable(0, result))
+
     def test_restart_cache(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -138,6 +185,10 @@ class ToolingTest(unittest.TestCase):
             src.write_bytes(pack(changed(book(), CHAPTER, 'id="start"', 'id="moved"')))
             run(1, False)
             run(1, False)
+            self.assertEqual(stored, path.read_bytes())
+            src.write_bytes(pack(encrypted()))
+            run(0, False)
+            run(0, False)
             self.assertEqual(stored, path.read_bytes())
             neighbor = folder / "notes"
             neighbor.write_text("keep")

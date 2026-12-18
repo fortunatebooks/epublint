@@ -59,11 +59,21 @@ def save(path, entries):
             temp.unlink(missing_ok=True)
 
 
+def reusable(code, payload):
+    # An old-format or unfinished check cannot establish a clean snapshot.
+    coverage = payload.get("validation", {})
+    checker = payload["checker"]
+    return (code == 0 and payload.get("schemaVersion") == 1 and coverage.get("status") == 0
+            and coverage.get("complete") is True and not payload["messages"]
+            and not checker.get("messagesTruncated")
+            and not any(checker[k] for k in ("nFatal", "nError", "nWarning")))
+
+
 def review(library, books, path, entries):
     # The library must be a trusted, self-contained release build. The file
     # must remain stable while loading, just like the rest of the application.
     library = library.resolve(strict=True)
-    stamp = hashlib.sha256(b"EPUBLint default checks v1\0")
+    stamp = hashlib.sha256(b"EPUBLint complete default checks v1\0")
     stamp.update((sys.platform + "/" + platform.machine()).encode() + b"\0")
     with library.open("rb") as f:
         for block in iter(lambda: f.read(65536), b""):
@@ -104,10 +114,7 @@ def review(library, books, path, entries):
                 raise ValueError("Could not produce a report")
             payload = json.loads(raw)
             code = status(report)
-            checker = payload["checker"]
-            if (code == 0 and not payload["messages"] and not checker.get("messagesTruncated")
-                    and not any(checker[k] for k in ("nFatal", "nError", "nWarning"))
-                    and checker.get("complete", True)):
+            if reusable(code, payload):
                 entries.append(key)
                 del entries[:-MAX_ENTRIES]
             print(json.dumps({"index": index, "reusedCleanResult": False, "status": code,
