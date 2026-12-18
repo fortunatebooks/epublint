@@ -218,6 +218,34 @@ class CliTest(unittest.TestCase):
                 self.assertEqual((where["path"], where["line"]), (path, expected_line))
                 self.assertGreater(where["column"], 0)
 
+    def test_multiline_limit_points_to_opener(self):
+        attrs = ' '.join(f'data-a{i}=""' for i in range(257))
+        chapter = page('<p\n' + attrs + '\n/>')
+        issue = self.check({**book(), CHAPTER: chapter}, "LINT-001")
+        self.assertEqual(issue["locations"], [{"path": CHAPTER, "line": 3, "column": 7}])
+
+    def test_url_limit_before_length_storage(self):
+        for size in (8193, 65536 + 13, 131072 + 7):
+            with self.subTest(size=size):
+                href = 'x' * size
+                target = changed(book(), CHAPTER, '</body>', f'<a href="{href}">More</a></body>')
+                issues = self.all_findings(target)
+                self.assertEqual([i["ID"] for i in issues], ["LINT-001"])
+                where = issues[0]["locations"][0]
+                self.assertEqual((where["path"], where["line"]), (CHAPTER, 3))
+        # A data URL only needs its media type, regardless of the payload.
+        inline = '<img src="data:image/png;base64,' + 'A' * 131072 + '" alt=""/>'
+        self.check(changed(book(), CHAPTER, '</body>', inline + '</body>'))
+
+    def test_local_hyperlink_and_stylesheet_types(self):
+        # A hyperlink type is advisory. A stylesheet link keeps its hint and
+        # is checked against the declared resource type.
+        link = '<a href="#start" type="text/html">Home</a>'
+        data = changed(book(), CHAPTER, '</body>', link + '</body>')
+        self.check(data)
+        self.check(changed(data, CHAPTER, 'type="text/css"', 'type="application/xhtml+xml"'),
+                   "OPF-013", warning=True)
+
     def test_max_depth_and_attributes(self):
         # html + body + 254 divs is exactly the XML depth limit.
         target = '<p id="start" ' + ' '.join(f'data-a{i}=""' for i in range(255)) + '/>'

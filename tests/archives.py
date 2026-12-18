@@ -102,8 +102,42 @@ class ArchiveTest(unittest.TestCase):
         too_big = replace_int(original, central + 24, "I", 256 * 1024**2 + 1)
         for r in self.reports([bad_count, bad_length, too_big]):
             self.assertEqual([m["ID"] for m in r["messages"]], ["LINT-001"])
+        # ZIP64 records are also allowed without classic sentinel fields.
+        optional = large[:-14] + original[-14:]
+        self.assertEqual(next(self.reports([optional]))["messages"], [])
+        mismatch = replace_int(replace_int(optional, end64 + 24, "Q", 65536), end64 + 32, "Q", 65536)
+        self.assertEqual(next(self.reports([mismatch]))["messages"][0]["ID"], "PKG-004")
         wrong = replace_int(large, large.rindex(b"PK\x05\x06") + 12, "I", 17)
         self.assertEqual(next(self.reports([wrong]))["messages"][0]["ID"], "PKG-004")
+
+        wrong_offset = replace_int(optional, end64 + 48, "Q", 0)
+        self.assertEqual(next(self.reports([wrong_offset]))["messages"][0]["ID"], "PKG-004")
+
+    def test_streamed_empty_document(self):
+        # The entry expands to zero bytes. Enough empty stored Deflate blocks
+        # put its packed size over the contiguous buffer limit. Expat still
+        # needs the final empty block to detect the missing root element.
+        data = book()
+        del data[OPF]
+        data[OPF] = ""
+        raw = pack(data)
+        directory = raw.rindex(b"PK\x01\x02")
+        local = struct.unpack_from("<I", raw, directory + 42)[0]
+        old = struct.unpack_from("<I", raw, directory + 20)[0]
+        size = 3 * 1024 * 1024
+        padding = b"\0\0\0\xff\xff" * (size // 5 + 1)
+        raw = replace_int(replace_int(raw, directory + 20, "I", old + len(padding)),
+                          local + 18, "I", old + len(padding))
+        end = raw.rindex(b"PK\x05\x06")
+        offset = struct.unpack_from("<I", raw, end + 16)[0]
+        raw = replace_int(raw, end + 16, "I", offset + len(padding))
+        start = local + 30 + sum(struct.unpack_from("<HH", raw, local + 26))
+        streamed = raw[:start] + padding + raw[start:]
+        with zipfile.ZipFile(io.BytesIO(streamed)) as archive:
+            self.assertEqual(archive.read(OPF), b"")
+        simple, large = self.reports([pack(data), streamed])
+        self.assertEqual(simple, large)
+        self.assertIn("RSC-016", {m["ID"] for m in large["messages"]})
 
     def test_largest_classic_directory(self):
         # zipfile uses a classic end record at exactly 65,535 members. No ZIP64

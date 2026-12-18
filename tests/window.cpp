@@ -39,8 +39,13 @@ Bytes encode(const Bytes& input, int level, int strategy) {
     return data;
 }
 
-void exercise(libdeflate_decompressor* decoder, const Bytes& input, int level, int strategy) {
+void exercise(libdeflate_decompressor* decoder, const Bytes& input, int level, int strategy,
+              bool expect_dense_fixed = false) {
     auto data = encode(input, level, strategy);
+    if (expect_dense_fixed) {
+        CHECK((data.front() & 6) == 2); // First block uses fixed Huffman codes.
+        CHECK(data.size() >= input.size() - input.size() / 10);
+    }
     const auto crc = static_cast<std::uint32_t>(crc32(0, input.data(), static_cast<uInt>(input.size())));
     std::array<unsigned char, 64> header{};
     Bytes out(256 * 1024);
@@ -117,8 +122,8 @@ int main() {
     // A fixed block with a mix of single-byte and nine-bit literals, then
     // a copy of the preceding window that needs back-references.
     for (size_t i = 0; i < data.size(); ++i)
-        data[i] = static_cast<unsigned char>(i % 2048 < 1536 ? rng() % 145 : data[i - 1536]);
-    exercise(decoder.get(), data, 9, Z_FIXED);
+        data[i] = static_cast<unsigned char>(i % 2048 < 1952 ? rng() % 145 : data[i - 1952]);
+    exercise(decoder.get(), data, 9, Z_FIXED, true);
     for (size_t n : {262145, 262144, 262143, 131072, 65536}) {
         data.assign(n, 42);
         exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);

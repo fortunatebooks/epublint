@@ -251,9 +251,14 @@ void Archive::directory() {
     // A classic ZIP may have exactly 65,535 entries. At that boundary the
     // count alone is ambiguous. A directory ending at the classic end record
     // leaves no room for a ZIP64 record and locator.
-    if ((count == UINT16_MAX && offset + length != end) || length == UINT32_MAX || offset == UINT32_MAX) {
-        if (end < 20) bad("Missing ZIP64 locator.");
-        auto locator = file_.read(end - 20, 20, header_);
+    const bool needs64 =
+        (count == UINT16_MAX && offset + length != end) || length == UINT32_MAX || offset == UINT32_MAX;
+    // Some writers include a ZIP64 record even when all values still fit
+    // the classic fields. Don't mistake bytes inside a directory for a locator.
+    View locator;
+    if (end >= 20 && (needs64 || offset + length <= end - 20)) locator = file_.read(end - 20, 20, header_);
+    if (needs64 || (!locator.empty() && le32(locator, 0) == 0x07064b50)) {
+        if (locator.empty()) bad("Missing ZIP64 locator.");
         if (le32(locator, 0) != 0x07064b50 || le32(locator, 4) || le32(locator, 16) != 1)
             bad("Invalid ZIP64 locator.");
         u64 at = le64(locator, 8);

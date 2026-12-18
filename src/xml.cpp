@@ -12,6 +12,7 @@ View nullable(const char* p) {
 struct Callbacks {
     Visitor& doc;
     std::exception_ptr pending;
+    Pos stopped_at{};
     bool abort = false;
     bool wide = false;
     size_t entities = 0;
@@ -23,6 +24,9 @@ struct Callbacks {
         try {
             fn(state.doc);
         } catch (...) {
+            // Expat can still visit the end of a self-closing element after
+            // stopping. Keep the original event's location.
+            state.stopped_at = state.doc.pos();
             state.pending = std::current_exception();
             state.abort = true;
             XML_StopParser(state.doc.parser, XML_FALSE);
@@ -192,7 +196,7 @@ bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optiona
             try {
                 std::rethrow_exception(callbacks.pending);
             } catch (Stop& stop) {
-                stop.locate(doc.path, doc.pos());
+                stop.locate(doc.path, callbacks.stopped_at);
                 throw;
             }
         }
