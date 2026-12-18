@@ -3,12 +3,37 @@
 [![Build and test](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml/badge.svg)](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Check EPUB 2 and EPUB 3 files from a terminal, an export pipeline or an editor.
-EPUBLint is an independent C++23 implementation with a small native executable,
-a C ABI, a C++ wrapper and a [Rust binding](bindings/rust/epublint.rs). It runs
-offline and can check an in-memory export before you write it to disk.
+Find broken links, markup errors and packaging problems in EPUB 2 and
+EPUB 3 books. Check a file in your browser, run a batch in the terminal
+or validate an export inside your editor. All three work offline.
 
 **Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
+
+## Check your first book
+
+**[Download EPUBLint for your browser](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html)**
+and open the saved HTML file. Drop an EPUB onto the page or choose
+**Try a sample with a broken link**. No installation or upload is needed.
+The browser version checks one book at a time, up to 256 MiB.
+
+[![The offline validator with a file picker and a built-in example](docs/browser-start.png)](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html)
+
+## Native downloads
+
+Choose your computer below, extract the archive, then open a terminal
+in the folder containing the program. Try the included sample first.
+
+| Computer | Download | First command |
+| --- | --- | --- |
+| macOS | [Apple silicon and Intel](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-macos-universal.tar.gz) | `./epublint sample.epub` |
+| Windows | [x64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-windows-x64.zip) · [Arm64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-windows-arm64.zip) | `.\epublint.exe sample.epub` |
+| Linux | [x64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-linux-x64.tar.gz) · [Arm64](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint-linux-arm64.tar.gz) | `./epublint sample.epub` |
+
+Each package includes the standalone executable and an optional developer
+SDK with a native shared library, C and C++ headers and a Rust binding.
+The Windows and Mac downloads have no publisher signature. See
+[setup instructions and checksums](docs/downloads.md) or
+[all releases](https://github.com/fortunatebooks/epublint/releases).
 
 **Early release.** EPUBLint checks a growing set of rules. A clean result
 covers those rules only. Keep
@@ -220,6 +245,7 @@ no worker pool alive between validation calls.
 | `EPUBLINT_BUILD_TESTS` | ON | C and Python regression tests |
 | `EPUBLINT_BUILD_EXAMPLES` | OFF | C and C++ sample programs |
 | `EPUBLINT_LTO` | OFF | Link-time optimization in Release builds where supported |
+| `EPUBLINT_BUILD_WEB` | OFF | Compile the [offline browser module](docs/downloads.md#build-and-test-the-browser-edition) with Emscripten |
 | `EPUBLINT_SYSTEM_DEPS` | OFF | Use installed Expat 2.6+, zlib, libdeflate and utf8proc |
 | `EPUBLINT_WINDOWED_INFLATE` | ON | Bound binary decode buffers and enable temporary helpers with the pinned libdeflate |
 

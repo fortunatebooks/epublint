@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="x-dns-prefetch-control" content="off">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>EPUBLint · Offline EPUB validator</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23075d53'/%3E%3Cpath d='M7 16l6 6L25 10' stroke='%23fff' stroke-width='3' fill='none'/%3E%3C/svg%3E">
+  <style>@STYLE@</style>
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" aria-hidden="true">
+    <symbol id="book" viewBox="0 0 32 32">
+      <path d="M16 27C13 23 8 22 2 22V5c6 0 11 1 14 5 3-4 8-5 14-5v17c-6 0-11 1-14 5Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      <path d="m16 10 0 17M20 14l2 2 5-6" fill="none" stroke="#fffdf6" stroke-width="1.8" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="upload" viewBox="0 0 24 24">
+      <path d="M12 16V3m-5 5 5-5 5 5M3 15v5h18v-5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+    <symbol id="lock" viewBox="0 0 24 24">
+      <path d="M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </svg>
+  <header>
+    <div class="brand"><svg aria-hidden="true"><use href="#book"/></svg>EPUBLint</div>
+    <button id="help" class="link"><span class="question" aria-hidden="true">?</span> Help</button>
+  </header>
+  <main>
+    <noscript>Enable JavaScript and reopen this file to check an EPUB locally.</noscript>
+    <input type="file" id="file" accept=".epub,application/epub+zip" hidden>
+    <div role="alert" id="notice" hidden></div>
+    <section id="start" class="center">
+      <h1 tabindex="-1">Check your EPUB</h1>
+      <p class="intro">Find broken links, markup errors and packaging issues before you publish.</p>
+      <div id="drop">
+        <svg class="books" aria-hidden="true" viewBox="0 0 200 128" fill="none" stroke-linejoin="round" stroke-linecap="round">
+          <ellipse cx="99" cy="114" rx="83" ry="7" fill="#0e4038" opacity=".09"/>
+          <g stroke="#183f39" stroke-width="2.3">
+            <path d="M42 109 138 91l31 12-102 15z" fill="#ecbd70"/>
+            <path d="M66 118 37 106Q22 97 34 84l93-13 41 14-3 6-1 12Z" fill="#fff9e8"/>
+            <path d="m66 118 1-15 99-14M69 111l90-15" stroke="#b99a6b" stroke-width="1.2"/>
+            <path d="M70 120 35 107q-14-11-1-23l94-15 41 15-1 5-99 14q-9 7 1 17Z" fill="#147568"/>
+            <path d="m35 84 34 19M71 120l98-16" stroke-width="3"/>
+            <path d="M49 79 137 66l20 10-88 15Z" fill="#ed8f63"/>
+            <path d="M48 77V62l91-9 19 8v15L69 92Z" fill="#fff6dd"/>
+            <path d="m73 80 86-16m-87 22 81-16" stroke="#c6aa7e" stroke-width="1.25"/>
+            <path d="M41 60q-8 12 3 21l26 13q-10-12 1-21l90-13-33-13Z" fill="#f3b657"/>
+            <path d="m41 60 30 13m-2 21 92-17" stroke-width="3"/>
+            <path d="m89 89 16-3-4 20-7-6-9 9Z" fill="#df754a"/>
+            <path d="M30 51 58 66l95-22-37-15Z" fill="#2b8b7d"/>
+            <path d="M34 36v15l25 13 90-21V28Z" fill="#fff7df"/>
+            <path d="m61 53 85-19m-83 23 77-17" stroke="#c6aa7e" stroke-width="1.25"/>
+            <path d="M32 32q-14 12-1 22l27 13q-9-12 1-20l93-20-33-15Z" fill="#70bba6"/>
+            <path d="m32 32 27 15m-1 20 94-22" stroke-width="3"/>
+            <path d="m41 38q-10 8-2 17m6-15q-9 8-1 17" stroke="#fff6dd"/>
+            <circle cx="155" cy="41" r="23" fill="#fffdf6" stroke-width="2.8"/>
+            <path d="m144 41 8 8 15-17" stroke="#117263" stroke-width="4.5"/>
+          </g>
+          <path d="M17 24 8 19m17-4-4-10m147 5 5-7m9 17 9-3" stroke="#c48b38" stroke-width="3"/>
+        </svg>
+        <h2>Drop your book here</h2>
+        <p>One EPUB 2 or EPUB 3 file, up to 256 MiB</p>
+        <button class="primary" id="choose"><svg aria-hidden="true"><use href="#upload"/></svg>Choose an EPUB</button>
+      </div>
+      <p class="privacy"><svg aria-hidden="true"><use href="#lock"/></svg>Works offline. Your book stays on this device.</p>
+      <button class="link" id="demo">Try a sample with a broken link <span aria-hidden="true">→</span></button>
+    </section>
+    <section id="busy" class="center" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <h1 tabindex="-1">Checking your EPUB…</h1>
+      <p id="working"></p>
+      <button class="secondary" id="cancel">Cancel</button>
+    </section>
+    <section id="results" hidden>
+      <div class="toolbar">
+        <button class="link" id="reset"><span aria-hidden="true">←</span> Check another book</button>
+        <button class="secondary" id="save"><svg aria-hidden="true" class="down"><use href="#upload"/></svg>Save JSON report</button>
+      </div>
+      <div class="summary" id="summary">
+        <div>
+          <p id="filename"></p>
+          <h1 id="outcome" tabindex="-1"></h1>
+          <p id="details"></p>
+        </div>
+        <div class="counts">
+          <div><strong id="errors"></strong><span id="errors-label">Errors</span></div>
+          <div><strong id="warnings"></strong><span id="warnings-label">Warnings</span></div>
+        </div>
+      </div>
+      <div id="findings">
+        <div class="filters">
+          <div role="group" aria-label="Filter issues by severity">
+            <button data-filter="all" aria-pressed="true">All</button>
+            <button data-filter="errors" aria-pressed="false">Errors</button>
+            <button data-filter="warnings" aria-pressed="false">Warnings</button>
+          </div>
+          <input type="search" id="search" aria-label="Search findings" placeholder="Search findings">
+        </div>
+        <p id="truncated" hidden>Only the first 1,000 findings are listed here and in the report. The totals include all findings.</p>
+        <p id="no-matches" hidden>No matching findings. Try another filter.</p>
+        <ol id="issues"></ol>
+      </div>
+      <p class="coverage">EPUBLint checks a subset of EPUB rules. Use EPUBCheck for a final conformance check.</p>
+    </section>
+    <div id="live" role="status" class="sr-only"></div>
+  </main>
+  <footer>
+    <span>EPUBLint @VERSION@ · <button class="link" id="licenses">Licenses</button></span>
+    <span>Proudly used inside <a href="https://bookshiftstudio.com" target="_blank" rel="noreferrer">Bookshift Studio</a></span>
+  </footer>
+  <dialog id="about" aria-labelledby="about-title">
+    <form method="dialog"><button aria-label="Close" class="close">×</button></form>
+    <h2 id="about-title">Using EPUBLint</h2>
+    <h3>Choose a book</h3>
+    <p>Open an EPUB or drop it onto the page. EPUBLint checks the archive, metadata, content, navigation, styles and links. It leaves your file unchanged.</p>
+    <h3>Read the report</h3>
+    <p>An error indicates a failed check. A fatal error means checking stopped early. Warnings flag things worth reviewing. Locations refer to files inside your EPUB. Line and column numbers start at 1.</p>
+    <p>The JSON report may contain filenames and excerpts. Check it before sharing. This page keeps no saved history and makes no network requests to validate a book.</p>
+    <h3>Need more?</h3>
+    <p>This early release covers a subset of the EPUB rules. Use EPUBCheck for final conformance. For larger books or batch checks, get the native version from <a href="https://github.com/fortunatebooks/epublint/releases/latest" target="_blank" rel="noreferrer">GitHub Releases</a>.</p>
+  </dialog>
+  <dialog id="notices" aria-labelledby="notices-title">
+    <form method="dialog"><button aria-label="Close" class="close">×</button></form>
+    <h2 id="notices-title">Licenses and notices</h2>
+    <pre>@NOTICES@</pre>
+  </dialog>
+  <script type="text/plain" id="engine">@ENGINE@
+@WORKER@</script>
+  <script>@APP@</script>
+</body>
+</html>

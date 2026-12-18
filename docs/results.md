@@ -131,6 +131,11 @@ same file in that session, exercising cache reuse. The check also verifies
 exit status against each report's totals. This tests consistency between
 modes. All modes share the same rule implementation.
 
+The [WebAssembly module](downloads.md#build-and-test-the-browser-edition)
+built with Emscripten 7.0.5 was also checked locally in Node.js on all
+2,046 inputs, including the 660 extra tests. The parsed JSON matched the
+native file reports on all 2,046. The timings above are for native builds.
+
 ## Repeated edits
 
 A synthetic book has 100 chapters of 60 paragraphs each, a navigation document

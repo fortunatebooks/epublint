@@ -4,9 +4,18 @@ For an export pipeline, start with the command line. An editor that already has
 EPUB bytes in memory can skip file I/O and process startup by calling the C ABI.
 Neither route starts Java. The same validator and report format power both.
 
+## Start with a prebuilt package
+
+[Download the archive for your platform](downloads.md#use-the-native-executable).
+The executable is at the top level. The `sdk` folder contains the shared
+library, headers, Rust module and examples. In the instructions below use
+`sdk/lib` and `sdk/include` in place of `stage/lib` and `stage/include`.
+On Windows, put `sdk/bin/epublint.dll` alongside the application that uses
+it. Distribute the license and notices from the root of the archive.
+
 ## Invoke a bundled executable
 
-Build and install into a staging directory for the target architecture.
+To build from source, install into a staging directory for your architecture.
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
