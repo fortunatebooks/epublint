@@ -29,6 +29,16 @@ inline Report validate(std::span<const std::byte> bytes, epublint_session* sessi
     return validate(bytes, session, 0);
 }
 
+inline Report validate_directory(const char* path, epublint_session* session = nullptr,
+                                 uint32_t flags = 0) {
+    return check(epublint_validate_directory(session, path, flags));
+}
+
+inline Report validate_resources(std::span<const epublint_resource> resources,
+                                 epublint_session* session = nullptr, uint32_t flags = 0) {
+    return check(epublint_validate_resources(session, resources.data(), resources.size(), flags));
+}
+
 inline std::string_view json(const Report& report) {
     auto s = epublint_json(report.get());
     if (!s) throw std::bad_alloc();
@@ -55,6 +65,14 @@ class Session {
     Report validate(const char* path) { return validate(path, 0); }
 
     Report validate(std::span<const std::byte> bytes) { return validate(bytes, 0); }
+
+    Report validate_directory(const char* path, uint32_t flags = 0) {
+        return epublint::validate_directory(path, handle.get(), flags);
+    }
+
+    Report validate_resources(std::span<const epublint_resource> resources, uint32_t flags = 0) {
+        return epublint::validate_resources(resources, handle.get(), flags);
+    }
 
     void reset() { epublint_session_reset(handle.get()); }
 };

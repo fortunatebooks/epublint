@@ -17,17 +17,24 @@ class Scratch {
     char* acquire(size_t length);
 };
 
+class Resources;
+
 class Input {
     std::unique_ptr<std::FILE, decltype(&std::fclose)> file_{nullptr, &std::fclose};
 #ifdef _WIN32
     std::mutex cursor_;
     u64 position_ = 0;
 #endif
+    std::shared_ptr<Resources> resources_;
     Scratch small_;
     View data_;
     u64 length_ = 0;
 
   public:
+    explicit Input(std::shared_ptr<Resources> files) : resources_(std::move(files)) {}
+
+    const Resources* resources() const { return resources_.get(); }
+
     explicit Input(const char* path);
 
     explicit Input(View data) : data_(data), length_(data.size()) {}
@@ -70,6 +77,8 @@ class Archive {
     };
 
     std::unique_ptr<libdeflate_decompressor, ReleaseDecoder> decoder_;
+    void unpacked(const Resources& files);
+    void index_path(View path, u32 index, Set& paths);
     void directory();
     void locals();
 
@@ -79,6 +88,8 @@ class Archive {
     Archive& operator=(const Archive&) = delete;
 
     const std::vector<Entry>& entries() const { return entries_; }
+
+    bool unpacked() const { return file_.resources() != nullptr; }
 
     u64 expanded_size() const { return expanded_; }
 

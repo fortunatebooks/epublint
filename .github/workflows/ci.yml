@@ -31,3 +31,6 @@ jobs:
           export LD_LIBRARY_PATH="$PWD/stage/lib" DYLD_LIBRARY_PATH="$PWD/stage/lib"
           stage/bin/check_rust build/one.epub > build/rust-report.json
           python -c 'import json; r=json.load(open("build/rust-report.json")); assert r["messages"] == [] and r["checker"]["nError"] == 0'
+          rustc --edition=2021 tests/editor.rs -L native=stage/lib --out-dir stage/bin --crate-name check_draft
+          python -c 'import sys,pathlib; sys.path.insert(0,"tests"); import books, loose; loose.write(pathlib.Path("build/draft"), books.book())'
+          stage/bin/check_draft build/draft

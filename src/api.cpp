@@ -1,4 +1,6 @@
 #include <epublint/epublint.h>
+#include "resources.hpp"
+#include <filesystem>
 #include "book.hpp"
 #include <new>
 
@@ -9,21 +11,32 @@ struct epublint_session {
 struct epublint_report : lint::Report {};
 
 namespace {
-template <class F> epublint_report* run(epublint_session* session, uint32_t flags, F make_input) noexcept {
+template <class F>
+epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
+                     const char* loose = nullptr) noexcept {
     try {
         auto result = std::make_unique<epublint_report>();
         try {
-            if (flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY))
+            result->loose_input = loose;
+            if (flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY | EPUBLINT_DEPENDENCIES))
                 throw lint::Stop{"LINT-002", "Unsupported validation flags."};
             result->excerpts = (flags & EPUBLINT_EXCERPTS) != 0;
             result->accessibility = (flags & EPUBLINT_ACCESSIBILITY) != 0;
+            if (flags & EPUBLINT_DEPENDENCIES)
+                result->dependencies = std::make_unique<lint::Dependencies>();
             auto source = make_input();
             lint::validate(source, *result, session ? &session->cache : nullptr);
+        } catch (const std::filesystem::filesystem_error&) {
+            result->failure = true;
+            result->add(lint::Severity::fatal, "LINT-002", {}, {},
+                        "Cannot read the publication directory.");
+            if (session) session->cache = {};
         } catch (const lint::Stop& e) {
             result->failure = lint::View(e.code) == "LINT-002";
             result->add(e.severity, e.code, e.path, {}, e.reason);
             if (session) session->cache = {};
         }
+        if (result->dependencies) result->dependencies->finish();
         return result.release();
     } catch (...) {
         if (session) session->cache.resources.clear();
@@ -75,6 +88,38 @@ epublint_report* epublint_validate_bytes_ex(epublint_session* session, const voi
         if (!data && size) throw lint::Stop{"LINT-002", "Null input with nonzero length."};
         return lint::Input(size ? lint::View(static_cast<const char*>(data), size) : lint::View{});
     });
+}
+
+epublint_report* epublint_validate_resources(epublint_session* session, const epublint_resource* resources,
+                                             size_t count, uint32_t flags) {
+    return run(
+        session, flags, [&] { return lint::Input(std::make_shared<lint::Resources>(resources, count)); },
+        "resources");
+}
+
+epublint_report* epublint_validate_directory(epublint_session* session, const char* directory,
+                                             uint32_t flags) {
+    return run(
+        session, flags, [&] { return lint::Input(std::make_shared<lint::Resources>(directory)); },
+        "directory");
+}
+
+size_t epublint_dependency_count(const epublint_report* report) {
+    return report && report->dependencies ? report->dependencies->links.size() : 0;
+}
+
+int epublint_dependency(const epublint_report* report, size_t index, const char** source,
+                        const char** target) {
+    if (!source || !target || index >= epublint_dependency_count(report)) return 0;
+    auto& deps = *report->dependencies;
+    auto [from, to] = deps.links[index];
+    *source = deps.paths[from]->c_str();
+    *target = deps.paths[to]->c_str();
+    return 1;
+}
+
+int epublint_dependencies_truncated(const epublint_report* report) {
+    return report && report->dependencies && report->dependencies->truncated;
 }
 
 int epublint_status(const epublint_report* report) {

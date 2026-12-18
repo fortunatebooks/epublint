@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(epublint VERSION 0.4.0 LANGUAGES C CXX)
+project(epublint VERSION 0.5.0 LANGUAGES C CXX)
 include(GNUInstallDirs)
 option(EPUBLINT_WINDOWED_INFLATE "Accelerate checks of large binary resources with bundled libdeflate" ON)
 option(EPUBLINT_SYSTEM_DEPS "Use locally installed libraries" OFF)
@@ -19,7 +19,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)
 add_library(epublint_core OBJECT
-  src/api.cpp src/archive.cpp src/report.cpp src/guidance.cpp src/semantics.cpp src/url.cpp src/xml.cpp
+  src/api.cpp src/archive.cpp src/resources.cpp src/report.cpp src/guidance.cpp src/semantics.cpp src/url.cpp src/xml.cpp
   src/container.cpp src/metadata.cpp src/package.cpp src/content.cpp src/accessibility.cpp src/css.cpp src/publication.cpp)
 if(EPUBLINT_WINDOWED_INFLATE AND NOT EPUBLINT_SYSTEM_DEPS)
   include(cmake/WindowedInflate.cmake)
@@ -120,6 +120,8 @@ if(EPUBLINT_BUILD_TESTS)
   if(EPUBLINT_BUILD_SHARED)
     add_test(NAME session COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py $<TARGET_FILE:epublint_shared>)
     if(EPUBLINT_BUILD_CLI)
+      add_test(NAME editor COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/editor.py
+        $<TARGET_FILE:epublint_shared> $<TARGET_FILE:epublint_cli>)
       add_test(NAME tooling COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/tooling.py
         $<TARGET_FILE:epublint_cli> $<TARGET_FILE:epublint_shared>)
     endif()

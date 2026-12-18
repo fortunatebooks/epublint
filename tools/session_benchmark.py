@@ -6,13 +6,15 @@ import math
 from pathlib import Path
 import statistics
 import sys
+import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tests"))
+from loose import Entry, sources, write
 from books import novel, pack
 
 
-def benchmark(path, pair, rounds, expected_hits):
+def benchmark(path, pair, rounds, expected_hits, mode="archive"):
     lib = c.CDLL(str(path.resolve()))
 
     def bind(name, returns, *args):
@@ -24,7 +26,18 @@ def benchmark(path, pair, rounds, expected_hits):
     ptr = c.c_void_p
     session_new = bind("session_new", ptr)
     session_free = bind("session_free", None, ptr)
-    check = bind("validate_bytes", ptr, ptr, ptr, c.c_size_t)
+    if mode == "resources":
+        validate = bind("validate_resources", ptr, ptr, c.POINTER(Entry), c.c_size_t, c.c_uint32)
+        def check(session, data):
+            return validate(session, data, len(data), 0)
+    elif mode == "directory":
+        validate = bind("validate_directory", ptr, ptr, c.c_char_p, c.c_uint32)
+        def check(session, data):
+            return validate(session, data, 0)
+    else:
+        validate = bind("validate_bytes", ptr, ptr, ptr, c.c_size_t)
+        def check(session, data):
+            return validate(session, data, len(data))
     get_json = bind("json", c.c_char_p, ptr)
     free = bind("report_free", None, ptr)
     hits = bind("cache_hits", c.c_uint32, ptr)
@@ -35,7 +48,7 @@ def benchmark(path, pair, rounds, expected_hits):
 
     def measure(handle, data, count):
         begin = time.perf_counter_ns()
-        report = check(handle, data, len(data))
+        report = check(handle, data)
         elapsed = (time.perf_counter_ns() - begin) / 1e6
         try:
             if not report or status(report) != 0:
@@ -77,6 +90,7 @@ def benchmark(path, pair, rounds, expected_hits):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("library", type=Path, help="EPUBLint .so, .dylib or .dll")
+    parser.add_argument("--mode", choices=("archive", "directory", "resources"), default="archive")
     parser.add_argument("--rounds", type=int, default=101)
     parser.add_argument("--chapters", type=int, default=100)
     parser.add_argument("--paragraphs", type=int, default=60)
@@ -93,7 +107,16 @@ def main():
     output = {"rounds": args.rounds, "chapters": args.chapters,
               "paragraphs_per_chapter": args.paragraphs,
               "archive_bytes": len(pair[0]), "shared_css_bytes": len(data[0]["EPUB/style.css"])}
-    output.update(benchmark(args.library, pair, args.rounds, args.chapters + 1))
+    output["mode"] = args.mode
+    with tempfile.TemporaryDirectory() as temp:
+        if args.mode == "resources":
+            pair = tuple(map(sources, data))
+        if args.mode == "directory":
+            folders = [Path(temp) / str(i) for i in range(2)]
+            for folder, content in zip(folders, data):
+                write(folder, content)
+            pair = tuple(str(path).encode() for path in folders)
+        output.update(benchmark(args.library, pair, args.rounds, args.chapters + 1, args.mode))
     print(json.dumps(output, indent=2))
 
 

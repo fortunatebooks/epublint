@@ -160,7 +160,7 @@ void check_css(Summary&, View path, View source, Pos start = {1, 1}, bool declar
 struct Cached {
     std::string packed, type;
     u32 size, crc, method;
-    bool v3, nav;
+    bool v3, nav, unpacked;
     std::shared_ptr<const Summary> summary;
 };
 

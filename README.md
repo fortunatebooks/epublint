@@ -155,6 +155,17 @@ per-book timings and the number of reused resources to standard error. The
 cache is in memory and applies to consecutive revisions. Use `--jobs 1` here.
 Applications can keep the session alive between exports.
 
+### Check a draft folder
+
+```sh
+epublint --directory --dependencies --json - my-unpacked-book
+```
+
+An editor can also pass [named buffers](docs/embedding.md#check-a-draft-before-export)
+straight from memory. When an ID disappears, we check incoming links from
+unchanged chapters too. The optional dependency list helps you find affected
+files. Run a regular check on the exported EPUB to verify the ZIP.
+
 ## Embed it
 
 The same engine drives the CLI and the library. A C++ application using CMake

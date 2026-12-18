@@ -10,5 +10,12 @@ int main() {
     Report (Session::*memory)(Buffer) = &Session::validate;
     Session session;
     auto report = (session.*memory)(Buffer{});
+    const epublint_resource draft[] = {{"mimetype", "test", 4}};
+    auto unpacked = session.validate_resources(draft, EPUBLINT_DEPENDENCIES);
+    if (epublint_status(unpacked.get()) != EPUBLINT_INVALID ||
+        json(unpacked).find("archiveChecked") == std::string_view::npos)
+        return 1;
+    auto missing = session.validate_directory("");
+    if (epublint_status(missing.get()) != EPUBLINT_FAILURE) return 1;
     return file && bytes && edited && epublint_status(report.get()) == EPUBLINT_INVALID ? 0 : 1;
 }

@@ -182,8 +182,28 @@ struct Context {
     }
 };
 
+// The adjacency list belongs to the returned report, never to a cache entry.
+// Map nodes keep stable addresses across rehashes. Store each path just once.
+struct Dependencies {
+    Map<u32> names;
+    std::vector<const std::string*> paths;
+    std::vector<std::pair<u32, u32>> links;
+    size_t bytes = 0;
+    bool truncated = false;
+    u32 intern(View name);
+    void add(View from, View to);
+    void finish();
+};
+
 struct Report : Log {
     bool failure = false, excerpts = false;
+    const char* loose_input = nullptr;
+    std::unique_ptr<Dependencies> dependencies;
+
+    void link(View source, View target) {
+        if (dependencies) dependencies->add(source, target);
+    }
+
     u32 cache_hits = 0;
     std::string serialized;
     int status() const;

@@ -1,4 +1,5 @@
 #include "archive.hpp"
+#include "resources.hpp"
 #include <libdeflate.h>
 #include <utf8proc.h>
 #include <zlib.h>
@@ -184,12 +185,46 @@ void Input::read_at(u64 offset, size_t length, void* out) {
 }
 
 Archive::Archive(Input& file, Log& log) : file_(file), log_(log) {
+    if (auto files = file.resources()) {
+        unpacked(*files);
+        return;
+    }
     directory();
     locals();
 }
 
 void Archive::ReleaseDecoder::operator()(libdeflate_decompressor* p) const noexcept {
     libdeflate_free_decompressor(p);
+}
+
+void Archive::index_path(View path, u32 i, Set& paths) {
+    check_path({log_, path});
+    auto normalized = std::string(path);
+    normalize_path(normalized);
+    if (!index_.emplace(std::move(normalized), i).second)
+        throw Stop{"OPF-060", "Duplicate archive entry. Resource selection is ambiguous.",
+                   std::string(path), Severity::error};
+    if (!paths.insert(folded(path)).second)
+        Context{log_, path}.err("OPF-060", "File names collide after normalization and case folding.");
+}
+
+void Archive::unpacked(const Resources& files) {
+    Set paths;
+    entries_.reserve(files.items.size());
+    index_.reserve(files.items.size());
+    for (u32 i = 0; i < files.items.size(); ++i) {
+        auto& item = files.items[i];
+        index_path(item.path, i, paths);
+        expanded_ += item.size;
+        entries_.push_back({item.path, i, 0, item.size, item.size});
+    }
+    // A draft may not have a mimetype file until packaging. When it exists,
+    // check its contents without imposing ZIP ordering or compression rules.
+    if (auto mime = find("mimetype")) {
+        bool correct = mime->size == mimetype.size();
+        if (correct) consume(*mime, [&](View bytes) { correct = bytes == mimetype; });
+        if (!correct) Context{log_, "mimetype"}.err("PKG-007", "Use exactly application/epub+zip.");
+    }
 }
 
 void Archive::directory() {
@@ -244,14 +279,7 @@ void Archive::directory() {
         u32 names = u16(dir, 28), extras = u16(dir, 30), comments = u16(dir, 32);
         bounds(46, names + extras + comments, dir.size());
         auto path = dir.substr(46, names);
-        check_path({log_, path});
-        auto normalized = std::string(path);
-        normalize_path(normalized);
-        if (!index_.emplace(std::move(normalized), i).second)
-            throw Stop{"OPF-060", "Duplicate archive entry. Resource selection is ambiguous.",
-                       std::string(path), Severity::error};
-        if (!paths.insert(folded(path)).second)
-            Context{log_, path}.err("OPF-060", "File names collide after normalization and case folding.");
+        index_path(path, i, paths);
         u64 size = le32(dir, 24), compressed = le32(dir, 20), at = le32(dir, 42);
         u32 disk = u16(dir, 34);
         extended(dir.substr(46 + names, extras), size, compressed, at, disk);
@@ -356,10 +384,18 @@ const Entry* Archive::find(View path) const {
 }
 
 View Archive::packed(const Entry& e) {
+    if (auto files = file_.resources()) return files->read(size_t(e.local), compressed_);
     return file_.read(e.start, e.packed, compressed_);
 }
 
 void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded) {
+    if (auto files = file_.resources()) {
+        if (loaded)
+            sink(*loaded);
+        else
+            files->stream(size_t(e.local), plain_, sink);
+        return;
+    }
     u32 produced = 0, crc = 0;
     auto send = [&](View part) {
         if (part.size() > e.size - produced) bad("Resource exceeds its declared size.", e.path);

@@ -121,6 +121,35 @@ void Log::take_issues(Log& other) {
     other = Log{};
 }
 
+u32 Dependencies::intern(View path) {
+    if (auto it = names.find(path); it != names.end()) return it->second;
+    if (paths.size() >= max_entries || path.size() > 4 * MiB - bytes) {
+        truncated = true;
+        return 0;
+    }
+    bytes += path.size();
+    auto it = names.emplace(path, u32(paths.size())).first;
+    paths.push_back(&it->first);
+    return it->second;
+}
+
+void Dependencies::add(View from, View to) {
+    if (truncated || to.empty() || from.empty() || from == to) return;
+    auto a = intern(from);
+    auto b = intern(to);
+    if (truncated || (!links.empty() && links.back() == std::pair{a, b})) return;
+    if (links.size() >= max_records) {
+        truncated = true;
+        return;
+    }
+    links.emplace_back(a, b);
+}
+
+void Dependencies::finish() {
+    std::sort(links.begin(), links.end());
+    links.erase(std::unique(links.begin(), links.end()), links.end());
+}
+
 int Report::status() const {
     if (failure) return 2;
     return totals[0] || totals[1] ? 1 : 0;
@@ -138,6 +167,11 @@ const char* Report::json() {
         out += R"(,"accessibility":true,"nReview":)" + std::to_string(counts[3]) +
                R"(,"nAccessibilityError":)" + std::to_string(accessibility_errors) +
                R"(,"nAccessibilityWarning":)" + std::to_string(accessibility_warnings);
+    if (loose_input) {
+        out += R"(,"input":)";
+        string_value(out, loose_input);
+        out += R"(,"archiveChecked":false)";
+    }
     if (truncated) out += R"(,"messagesTruncated":true)";
     out += R"(},"messages":[)";
     bool first = true;
@@ -174,7 +208,27 @@ const char* Report::json() {
         }
         out += "]}";
     }
-    out += "]}";
+    out += ']';
+    if (dependencies) {
+        out += R"(,"dependencies":{"paths":[)";
+        first = true;
+        for (auto* path : dependencies->paths) {
+            if (!first) out += ',';
+            first = false;
+            string_value(out, *path);
+        }
+        out += R"(],"links":[)";
+        first = true;
+        for (auto [a, b] : dependencies->links) {
+            if (!first) out += ',';
+            first = false;
+            out += '[' + std::to_string(a) + ',' + std::to_string(b) + ']';
+        }
+        out += ']';
+        if (dependencies->truncated) out += R"(,"truncated":true)";
+        out += '}';
+    }
+    out += '}';
     serialized = std::move(out);
     return serialized.c_str();
 }

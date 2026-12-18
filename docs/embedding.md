@@ -68,7 +68,7 @@ shape, with illustrative message text and positions.
 {
   "checker": {
     "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.4.0",
+    "checkerVersion": "EPUBLint 0.5.0",
     "nFatal": 0,
     "nError": 1,
     "nWarning": 0
@@ -94,8 +94,8 @@ their parser. Label the checker using `checkerVersion`.
 Pass `EPUBLINT_ACCESSIBILITY` to either C function ending in `_ex`.
 You can combine it with `EPUBLINT_EXCERPTS` using bitwise OR.
 The Rust wrapper exposes `Options` through `Session::file_with` and
-`Session::bytes_with`. This wrapper links to the 0.3 or newer
-library. The accessibility flag requires 0.4. Earlier versions that support
+`Session::bytes_with`. Use the wrapper from your SDK. The underlying
+options API first shipped in 0.3. The accessibility flag requires 0.4. Earlier versions that support
 options return a tool failure for unknown flags.
 
 In this mode, `checker.accessibility` is true. Additional errors and
@@ -140,6 +140,121 @@ to session summaries by this feature.
 
 C callers can use `epublint_get_detail` with the same report and index as
 `epublint_get`. Pass `sizeof(epublint_detail)` as the final argument. Missing strings are empty. Reports own the returned strings.
+
+## Check a draft before export
+
+If the editor already holds the chapters, skip the trip through a ZIP writer.
+Supply a complete snapshot of the publication on each call, including
+`META-INF/container.xml` and the package document. You can leave out the
+`mimetype` file until export. When present, it must contain exactly
+`application/epub+zip`.
+
+```sh
+epublint --directory --dependencies --json - -- path/to/unpacked-book
+epublint --directory --incremental --stats draft-1 draft-2
+```
+
+The equivalent C++ calls accept a directory or a list of named byte ranges.
+
+```cpp
+epublint::Report check_buffers(epublint::Session& editor,
+                              std::span<const epublint_resource> snapshot) {
+    return editor.validate_resources(snapshot, EPUBLINT_DEPENDENCIES);
+}
+
+epublint::Report check_folder(epublint::Session& editor, const char* folder) {
+    return editor.validate_directory(folder, EPUBLINT_DEPENDENCIES);
+}
+```
+
+In C, fill an array of `epublint_resource` structures with the path, pointer
+and byte count. Call `epublint_validate_resources(session, entries, count, flags)`.
+Use UTF-8 paths relative to the publication root with `/` separators. Each
+buffer must be contiguous, and the collection can point to separate
+allocations. Keep the data and paths alive and unchanged until the function
+returns. For folders, use `epublint_validate_directory(session, path, flags)`.
+Both functions arrived in 0.5. Use the matching SDK.
+
+In Rust, call `session.collect_dependencies(true)` once, then
+`session.resources(&entries, Options::default())` with a slice of
+`(&str, &[u8])` pairs. A folder uses `session.directory(path, Options::default())`.
+The dependency option persists until you turn it off, including across a reset.
+
+Pick a folder containing just the publication. Read from a stable local
+snapshot. Links, reparse points and special files inside a folder cause a
+tool failure. The directory reader checks file identity, size and modification
+time around each read. This cannot detect every concurrent save. Avoid
+concurrent writes and discard stale reports. Save JSON **outside** the book.
+For a folder supplied by someone else, use a separate low-privilege worker
+and apply your normal restrictions on file access.
+
+A directory can have at most 65,535 entries including folders and fewer
+than 128 nested directories under the root. Resource names have a 16 MiB
+combined budget. Each file can hold up to 256 MiB and the total is 2 GiB.
+The usual parser and validation budgets still apply. Loose files can cause
+fewer cache hits than the same publication in a ZIP because the 512 KiB
+reuse threshold applies to the bytes as supplied.
+
+Check `checker.input` for `directory` or `resources`. Both set
+`checker.archiveChecked` to `false`. A clean result says nothing about ZIP
+headers, order, compression or CRCs. Always validate the final EPUB as well.
+
+### Find other chapters affected by a change
+
+Suppose the author removes an ID from a heading in chapter 37. We can
+reuse chapter 36's list of outgoing links, but we still have to check which
+of those links resolve. The validator rebuilds these relationships on every
+call. The editor can use them to update its list of affected files.
+
+With `--dependencies` or `EPUBLINT_DEPENDENCIES`, reports include a path
+table and pairs of zero-based indexes, each ordered from source to target.
+For example, this part of a report shows two links to chapter 37.
+
+```json
+{
+  "dependencies": {
+    "paths": ["nav.xhtml", "37.xhtml", "36.xhtml"],
+    "links": [[0, 1], [2, 1]]
+  }
+}
+```
+
+The graph includes container roots, local manifest entries, package links
+and local references collected from content and stylesheets. Missing targets
+are useful here. It leaves out self-links, remote URLs and fragment IDs,
+and combines repeated pairs. Indexes belong to one report. For C callers,
+iterate `epublint_dependency_count(report)` and read the pair with
+`epublint_dependency(report, i, &source, &target)`. Both UTF-8 strings live
+until you free the report.
+
+If tracking exceeds 4 MiB of paths, 65,535 names or 500,000 collected pairs,
+`dependencies.truncated` and `epublint_dependencies_truncated(report)` indicate
+that the list is partial. This limit has no effect on the validation rules.
+An error, a skipped document or an interrupted check can also leave gaps.
+Use the graph as a navigation aid. Always submit the whole snapshot.
+
+### Experiment with reopening an unchanged book
+
+The library keeps summaries in memory for a single session. The optional
+[Python experiment](../tools/recheck.py) tries a different approach across
+process restarts. It remembers up to 512 fingerprints of entirely clean
+EPUBs of up to 32 MiB. It runs default checks on the exact bytes hashed
+and keys the result on the engine binary and platform as well. Even a
+one-byte edit requires a new validation. It stores no titles, paths,
+messages or book bytes. A fingerprint can still reveal whether someone has
+seen a known book, so keep this file private.
+
+```sh
+python3 tools/recheck.py --library build/libepublint.dylib --cache-dir ~/.epublint-experiment draft.epub
+python3 tools/recheck.py --cache-dir ~/.epublint-experiment --clear
+```
+
+Use the trusted release library for your platform and a dedicated local
+directory only you can write. On Unix, use mode 0700. Use one writer at a
+time. The checksum detects damage. Anyone with write access could replace
+the file. This is an advisory editor shortcut. A hit returns
+`reusedCleanResult: true` with no detailed report. For publication checks,
+always run the validator directly.
 
 ## Link C or C++
 

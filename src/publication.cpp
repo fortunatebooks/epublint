@@ -155,7 +155,7 @@ struct Publication {
             auto it = previous->resources.find(item.path);
             if (it != previous->resources.end()) {
                 auto& old = it->second;
-                if (old.summary &&
+                if (old.summary && old.unpacked == zip.unpacked() &&
                     old.summary->accessibility == (report.accessibility && content_type(item.type)) &&
                     old.v3 == v3 && old.nav == nav && old.type == item.type && old.method == e.method &&
                     old.size == e.size && old.crc == e.crc && old.packed == *packed) {
@@ -173,7 +173,8 @@ struct Publication {
         if (!doc->issues.empty())
             report.take_issues(*doc);
         else if (eligible)
-            retain(item, {std::string(*packed), item.type, e.size, e.crc, e.method, v3, nav, doc});
+            retain(item, {std::string(*packed), item.type, e.size, e.crc, e.method, v3, nav, zip.unpacked(),
+                          doc});
         return doc;
     }
 
@@ -264,7 +265,12 @@ struct Publication {
         process_items(book, book.items);
 #endif
         Context pkg{report, book.path};
+        if (report.dependencies) {
+            for (const auto& item : book.items)
+                if (!item.remote) report.link(book.path, item.path);
+        }
         for (const auto& link : book.links) {
+            report.link(book.path, link.path);
             auto target = book.find(link.path);
             if (link.guide) {
                 if (!target)
@@ -291,6 +297,7 @@ struct Publication {
         if (!ocf.mapping.empty()) seen.emplace(ocf.mapping);
         bool any = false;
         for (const auto& root : ocf.roots) {
+            report.link(container_path, root);
             auto entry = zip.find(root);
             if (!entry) {
                 Context{report, root}.fatal("OPF-002", "Missing package document.");
@@ -442,6 +449,7 @@ void Publication::graph(Package& book) {
                     c.err("RSC-032", "Missing fallback for data URL.", r.pos);
                 continue;
             }
+            if (report.dependencies && target.local()) report.link(item.path, target.path);
             if (target.path == book.path && target.fragment.starts_with("epubcfi(")) continue;
             auto dest = book.find(target.path);
             if (!target.local()) {

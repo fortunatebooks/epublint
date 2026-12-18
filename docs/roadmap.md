@@ -32,11 +32,11 @@ We suggest a path or ID when there's a clear match. You can turn on source excer
 
 The [comparison with Ace by DAISY](accessibility.md) includes a useful counterexample. Ace spotted pale text on a white background. Our static check had no way to see the contrast. Keep a rendered pass and a human review in the process.
 
-## 0.5 — Check a book while it's being edited
+## 0.5 — Check a book while it's being edited · Released
 
-Let callers pass an unpacked directory or a collection of named byte buffers. An editor could then validate a chapter before it writes a ZIP file. The final export still needs a separate archive integrity check.
+An editor can now [check a folder or a collection of named buffers](embedding.md#check-a-draft-before-export) without packing a ZIP. [Version 0.5.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.5.0) can also return the local links between files. Our regression test removes a heading ID in chapter 37 and checks both the table of contents and the link in chapter 36.
 
-Track which documents depend on a changed resource. Removing an ID in chapter 12 should flag a broken link in chapter 3, even if chapter 3 hasn't changed. Compare every incremental result with a fresh validation before making reuse more aggressive. Explore an opt-in cache across restarts with explicit limits and a way to clear it.
+The optional [restart experiment](embedding.md#experiment-with-reopening-an-unchanged-book) remembers only clean, unchanged exports. For an edited chapter, a live session saves more work. Either way, check the finished archive before publication.
 
 ## 0.6 — Make installation and integration simpler
 

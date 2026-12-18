@@ -23,6 +23,8 @@ constexpr auto usage = R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
   --quiet        Suppress the human-readable report.
   --jobs N       Validate up to N books concurrently (default 1, maximum 64).
   --incremental  Reuse summaries across successive versions of one book.
+  --directory    Check unpacked folders. ZIP integrity requires the final EPUB.
+  --dependencies Include local file relationships in the JSON report.
   --excerpts     Include short source lines (may expose book text in JSON).
   --accessibility  Also check accessibility markup and list questions for review.
   --stats        Print time and reused resource count to standard error.
@@ -83,7 +85,7 @@ struct Options {
     std::string json;
     uint32_t flags = 0;
     unsigned jobs = 1;
-    bool quiet = false, incremental = false, stats = false;
+    bool quiet = false, incremental = false, stats = false, directory = false;
 };
 
 int parse(const Strings& args, Options& o) {
@@ -108,6 +110,10 @@ int parse(const Strings& args, Options& o) {
             o.flags |= EPUBLINT_EXCERPTS;
         else if (a == "--accessibility")
             o.flags |= EPUBLINT_ACCESSIBILITY;
+        else if (a == "--directory")
+            o.directory = true;
+        else if (a == "--dependencies")
+            o.flags |= EPUBLINT_DEPENDENCIES;
         else if (a == "--stats")
             o.stats = true;
         else if (a == "--incremental")
@@ -127,7 +133,21 @@ int parse(const Strings& args, Options& o) {
     }
     if (o.files.empty()) return error("Expected at least one EPUB. See --help.");
     if (o.incremental && o.jobs != 1) return error("Incremental validation requires --jobs 1.");
+    if ((o.flags & EPUBLINT_DEPENDENCIES) && o.json.empty())
+        return error("Use --dependencies with --json PATH or --json -.");
     return -1;
+}
+
+// Creating a report in a draft would add a publication resource. Compare
+// actual parent directories too, so aliases and case variations don't hide it.
+bool outside_folder(const fs::path& root, const fs::path& output) {
+    auto dir = fs::canonical(fs::absolute(output).parent_path());
+    for (;;) {
+        if (fs::equivalent(dir, root)) return false;
+        auto parent = dir.parent_path();
+        if (dir == parent) return true;
+        dir = std::move(parent);
+    }
 }
 
 int execute(const Strings& args) {
@@ -139,7 +159,14 @@ int execute(const Strings& args) {
         json = &std::cout;
     else if (!opts.json.empty()) {
         auto output = utf8_path(opts.json);
+        if (opts.directory) {
+            auto status = fs::symlink_status(output);
+            if (fs::exists(status) && (!fs::is_regular_file(status) || fs::hard_link_count(output) != 1))
+                return error("Use a separate regular file for the report.");
+        }
         for (const auto& input : opts.files) {
+            if (opts.directory && !outside_folder(utf8_path(input), output))
+                return error("Save the JSON report outside the publication folder.");
             std::error_code ec;
             if (fs::equivalent(utf8_path(input), output, ec) ||
                 fs::absolute(utf8_path(input)).lexically_normal() ==
@@ -166,8 +193,13 @@ int execute(const Strings& args) {
             epublint::Report report(nullptr, &epublint_report_free);
             const char* payload = nullptr;
             try {
-                report = session ? session->validate(path.c_str(), opts.flags)
-                                 : epublint::validate(path.c_str(), nullptr, opts.flags);
+                if (opts.directory) {
+                    report = session ? session->validate_directory(path.c_str(), opts.flags)
+                                     : epublint::validate_directory(path.c_str(), nullptr, opts.flags);
+                } else {
+                    report = session ? session->validate(path.c_str(), opts.flags)
+                                     : epublint::validate(path.c_str(), nullptr, opts.flags);
+                }
                 if (json) payload = epublint_json(report.get());
             } catch (...) {
             }
@@ -191,6 +223,8 @@ int execute(const Strings& args) {
                                                                           : "invalid")
                                    : "failed")
                            << '\n';
+                    if (result != 2 && opts.directory)
+                        stream << "  Unpacked book. Check ZIP integrity after export.\n";
                     if (result != 2 && (opts.flags & EPUBLINT_ACCESSIBILITY))
                         stream << "  Accessibility checks requested. Human review is still needed.\n";
                     epublint_finding f{};

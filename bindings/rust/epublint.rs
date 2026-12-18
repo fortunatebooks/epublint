@@ -5,6 +5,13 @@ use std::{
     ptr::NonNull,
 };
 
+#[repr(C)]
+struct Resource {
+    path: *const c_char,
+    data: *const u8,
+    size: usize,
+}
+
 #[cfg_attr(windows, link(name = "epublint_import"))]
 #[cfg_attr(not(windows), link(name = "epublint"))]
 unsafe extern "C" {
@@ -23,6 +30,17 @@ unsafe extern "C" {
         size: usize,
         flags: u32,
     ) -> *mut c_void;
+    fn epublint_validate_directory(
+        session: *mut c_void,
+        path: *const c_char,
+        flags: u32,
+    ) -> *mut c_void;
+    fn epublint_validate_resources(
+        session: *mut c_void,
+        resources: *const Resource,
+        count: usize,
+        flags: u32,
+    ) -> *mut c_void;
     fn epublint_cache_hits(report: *const c_void) -> u32;
     fn epublint_status(report: *const c_void) -> c_int;
     fn epublint_json(report: *mut c_void) -> *const c_char;
@@ -30,7 +48,7 @@ unsafe extern "C" {
 }
 
 // Neither type implements Send or Sync. Keep a Session on one validation worker.
-pub struct Session(NonNull<c_void>);
+pub struct Session(NonNull<c_void>, u32);
 pub struct Report(NonNull<c_void>);
 
 /// Optional per-call checks. Source excerpts can include unpublished text.
@@ -52,13 +70,59 @@ impl Session {
             return Err("unsupported EPUBLint ABI");
         }
         NonNull::new(unsafe { epublint_session_new() })
-            .map(Self)
+            .map(|p| Self(p, 0))
             .ok_or("could not create validation session")
     }
 
     /// Drop all stored summaries when the editor closes a project.
     pub fn reset(&mut self) {
         unsafe { epublint_session_reset(self.0.as_ptr()) }
+    }
+
+    /// Include local file dependencies in subsequent JSON reports.
+    pub fn collect_dependencies(&mut self, enabled: bool) {
+        self.1 = if enabled { 4 } else { 0 };
+    }
+
+    /// Validate an unpacked directory. Check the finished EPUB separately.
+    pub fn directory(&mut self, path: &str, options: Options) -> Result<Report, &'static str> {
+        let path = CString::new(path).map_err(|_| "path contains NUL")?;
+        let raw = unsafe {
+            epublint_validate_directory(self.0.as_ptr(), path.as_ptr(), self.1 | options.flags())
+        };
+        NonNull::new(raw).map(Report).ok_or("validation failed")
+    }
+
+    /// Borrow the contents of the draft for this call. Only the UTF-8 names
+    /// and the array of descriptors need conversion to C representations.
+    pub fn resources(
+        &mut self,
+        entries: &[(&str, &[u8])],
+        options: Options,
+    ) -> Result<Report, &'static str> {
+        let names = entries
+            .iter()
+            .map(|(name, _)| CString::new(*name))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| "path contains NUL")?;
+        let resources: Vec<_> = names
+            .iter()
+            .zip(entries)
+            .map(|(name, (_, data))| Resource {
+                path: name.as_ptr(),
+                data: data.as_ptr(),
+                size: data.len(),
+            })
+            .collect();
+        let raw = unsafe {
+            epublint_validate_resources(
+                self.0.as_ptr(),
+                resources.as_ptr(),
+                resources.len(),
+                self.1 | options.flags(),
+            )
+        };
+        NonNull::new(raw).map(Report).ok_or("validation failed")
     }
 
     /// Read a UTF-8 path synchronously.
@@ -68,8 +132,9 @@ impl Session {
 
     pub fn file_with(&mut self, path: &str, options: Options) -> Result<Report, &'static str> {
         let path = CString::new(path).map_err(|_| "path contains NUL")?;
-        let raw =
-            unsafe { epublint_validate_file_ex(self.0.as_ptr(), path.as_ptr(), options.flags()) };
+        let raw = unsafe {
+            epublint_validate_file_ex(self.0.as_ptr(), path.as_ptr(), self.1 | options.flags())
+        };
         NonNull::new(raw).map(Report).ok_or("validation failed")
     }
 
@@ -80,7 +145,12 @@ impl Session {
 
     pub fn bytes_with(&mut self, book: &[u8], options: Options) -> Result<Report, &'static str> {
         let raw = unsafe {
-            epublint_validate_bytes_ex(self.0.as_ptr(), book.as_ptr(), book.len(), options.flags())
+            epublint_validate_bytes_ex(
+                self.0.as_ptr(),
+                book.as_ptr(),
+                book.len(),
+                self.1 | options.flags(),
+            )
         };
         NonNull::new(raw).map(Report).ok_or("validation failed")
     }

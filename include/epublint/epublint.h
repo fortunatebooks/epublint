@@ -42,12 +42,36 @@ EPUBLINT_API epublint_report* epublint_validate_bytes(epublint_session* session,
    are a tool failure. EXCERPTS can include publication text in JSON.
    ACCESSIBILITY adds static checks. Their errors affect the result. REVIEW
    findings are questions for a person and never change the exit status. */
-enum { EPUBLINT_EXCERPTS = 1u, EPUBLINT_ACCESSIBILITY = 2u };
+enum { EPUBLINT_EXCERPTS = 1u, EPUBLINT_ACCESSIBILITY = 2u, EPUBLINT_DEPENDENCIES = 4u };
 
 EPUBLINT_API epublint_report* epublint_validate_file_ex(epublint_session* session, const char* path,
                                                         uint32_t flags);
 EPUBLINT_API epublint_report* epublint_validate_bytes_ex(epublint_session* session, const void* data,
                                                          size_t size, uint32_t flags);
+
+/* Check loose resources without building a ZIP. Paths are UTF-8 relative to
+   the publication root, with forward slashes. Each file uses one contiguous buffer.
+   Keep all names, bytes or files unchanged until this call returns. These
+   functions do not run ZIP integrity checks. Check the final export too. */
+typedef struct epublint_resource {
+    const char* path;
+    const void* data;
+    size_t size;
+} epublint_resource;
+
+EPUBLINT_API epublint_report* epublint_validate_resources(epublint_session* session,
+                                                          const epublint_resource* resources, size_t count,
+                                                          uint32_t flags);
+EPUBLINT_API epublint_report* epublint_validate_directory(epublint_session* session, const char* directory,
+                                                          uint32_t flags);
+
+/* EPUBLINT_DEPENDENCIES collects distinct local source/target relationships.
+   Borrowed strings are valid until report_free. Fall back to a complete
+   refresh on truncation or an incomplete validation. */
+EPUBLINT_API size_t epublint_dependency_count(const epublint_report* report);
+EPUBLINT_API int epublint_dependency(const epublint_report* report, size_t index, const char** source,
+                                     const char** target);
+EPUBLINT_API int epublint_dependencies_truncated(const epublint_report* report);
 
 /* A report outlives its session. Strings are UTF-8, borrowed until report_free.
    Access a given report on one thread at a time. JSON is serialized on demand. */

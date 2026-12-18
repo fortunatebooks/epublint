@@ -1,0 +1,207 @@
+"""Unpacked books, borrowed buffers, graph ownership and ZIP separation."""
+import ctypes as c
+import json
+import os
+import subprocess
+import sys
+import unittest
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_STORED, ZipFile
+
+from books import CHAPTER, CONTROL, NAV, OPF, STYLE, book, changed, novel, pack
+from loose import Entry, sources, write
+from session import (bind, cache_hits, check_ex, ptr, report_free, report_json,
+                     session_free, session_new, status)
+
+cli = Path(sys.argv.pop(1)).resolve()
+
+
+resources = bind("validate_resources", ptr, ptr, c.POINTER(Entry), c.c_size_t, c.c_uint32)
+directory = bind("validate_directory", ptr, ptr, c.c_char_p, c.c_uint32)
+count = bind("dependency_count", c.c_size_t, ptr)
+truncated = bind("dependencies_truncated", c.c_int, ptr)
+edge = bind("dependency", c.c_int, ptr, c.c_size_t, c.POINTER(c.c_char_p), c.POINTER(c.c_char_p))
+
+
+def links(report):
+    deps = report["dependencies"]
+    return [(deps["paths"][a], deps["paths"][b]) for a, b in deps["links"]]
+
+
+class EditorTest(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.draft = self.root / "Édition 文"
+        self.path = str(self.draft).encode()
+        self.session = session_new()
+        self.assertTrue(self.session)
+        self.addCleanup(session_free, self.session)
+
+    def read(self, result, expected=None, hits=None):
+        self.assertTrue(result)
+        try:
+            report = json.loads(report_json(result))
+            if expected is not None:
+                self.assertEqual(status(result), expected, report["messages"][:2])
+            if hits is not None:
+                self.assertEqual(cache_hits(result), hits)
+            self.assertFalse(truncated(result))
+            if "dependencies" in report:
+                actual = []
+                a, b = c.c_char_p(), c.c_char_p()
+                for i in range(count(result)):
+                    self.assertEqual(edge(result, i, c.byref(a), c.byref(b)), 1)
+                    actual.append((a.value.decode(), b.value.decode()))
+                self.assertFalse(edge(result, len(actual), c.byref(a), c.byref(b)))
+                self.assertFalse(edge(result, 0, None, c.byref(b)))
+                self.assertEqual(len(set(actual)), len(actual))
+                self.assertEqual(links(report), actual)
+            else:
+                self.assertEqual(count(result), 0)
+            return report
+        finally:
+            report_free(result)
+
+    def check(self, data, flags=4, **kwargs):
+        rows = sources(data)
+        return self.read(resources(self.session, rows, len(rows), flags), **kwargs)
+
+    def test_all_inputs(self):
+        for base in (book(), book(False)):
+            for data in (base, changed(base, CHAPTER, 'id="start"', 'id="other"')):
+                data = changed(data, CHAPTER, "One. ", "João. 文本. " * 40000)
+                write(self.draft, data)
+                encoded = pack(data)
+                for flags in (0, 1, 3, 4, 7, 6, 5, 2, 4):
+                    archive = self.read(check_ex(None, encoded, len(encoded), flags))
+                    for name, result in [
+                        ("resources", self.check(dict(reversed(data.items())), flags)),
+                        ("directory", self.read(directory(self.session, self.path, flags))),
+                    ]:
+                        self.assertEqual(result["checker"].pop("input"), name)
+                        self.assertIs(result["checker"].pop("archiveChecked"), False)
+                        self.assertEqual(archive, result)
+                for name in data:
+                    (self.draft / name).unlink()
+
+    def test_graph_survives_close(self):
+        data = book()
+        del data["mimetype"]
+        rows = sources(data)
+        session = session_new()
+        result = resources(session, rows, len(rows), 4)
+        del rows, data
+        session_free(session)
+        report = self.read(result, 0)
+        self.assertEqual(set(links(report)), {(CONTROL, OPF), (OPF, CHAPTER), (OPF, NAV),
+                                               (OPF, STYLE), (NAV, CHAPTER), (CHAPTER, STYLE)})
+        self.assertEqual(count(None), 0)
+        self.assertFalse(truncated(None))
+
+    def test_cached_referrers(self):
+        original, edit = novel(40, 1)
+        target, prev = "EPUB/text/chapter-37.xhtml", "EPUB/text/chapter-36.xhtml"
+        self.check(original, expected=0, hits=0)
+        self.check(edit, expected=0, hits=41)
+        broken = changed(edit, target, 'id="start"', 'id="moved"')
+        result = self.check(broken, expected=1, hits=41)
+        rows = sources(broken)
+        self.assertEqual(result, self.read(resources(None, rows, len(rows), 4)))
+        self.assertEqual({m["locations"][0]["path"] for m in result["messages"]
+                          if m["ID"] == "RSC-012"}, {prev, NAV})
+        self.assertEqual({a for a, b in links(result) if b == target}, {prev, OPF, NAV})
+        self.check(edit, expected=0, hits=41)
+
+    def test_graph_missing_and_remote(self):
+        data = changed(book(), CHAPTER, "</p>", '<a href="https://example.org/">Offsite</a>'
+                       '<a href="#start">Same</a><a href="../missing.xhtml#x">A</a>'
+                       '<a href="../missing.xhtml#y">B</a></p>')
+        data[STYLE] = 'p {background: url("art.png")}'
+        report = self.check(data, expected=1)
+        self.assertIn((STYLE, "EPUB/art.png"), links(report))
+        self.assertIn((CHAPTER, "EPUB/missing.xhtml"), links(report))
+        self.assertNotIn((CHAPTER, CHAPTER), links(report))
+        self.assertFalse(any("example.org" in s for s in report["dependencies"]["paths"]))
+
+    def test_zip_checks_cannot_be_cached_away(self):
+        data = book()
+        self.check(data, expected=0)
+        stream = BytesIO()
+        with ZipFile(stream, "w", ZIP_STORED) as z:
+            for name, value in data.items():
+                z.writestr(name, value)
+        encoded = bytearray(stream.getvalue())
+        # A stored file with a forged zero CRC has the exact same bytes,
+        # size and method as the loose buffer just cached above.
+        for start, fixed, crc in ((0, 30, 14), (encoded.index(b"PK\x01\x02"), 46, 16)):
+            at = encoded.index(CHAPTER.encode(), start) - fixed + crc
+            encoded[at:at + 4] = bytes(4)
+        raw = bytes(encoded)
+        self.assertEqual(self.read(check_ex(None, raw, len(raw), 4), 1),
+                         self.read(check_ex(self.session, raw, len(raw), 4), 1, 0))
+
+    def test_bad_inputs(self):
+        self.read(directory(None, None, 0), 2)
+        self.read(directory(None, self.path, 0), 2)
+        self.read(resources(None, None, 0, 0), 1)
+        self.read(resources(None, None, 1, 0), 2)
+        self.read(resources(None, None, 0, 8), 2)
+        for entry, expected in [(Entry(None, b"x", 1), 2), (Entry(b"a", None, 1), 2),
+                                (Entry(b"a", None, 0), 1), (Entry(b"a", b"x", 2**29), 1)]:
+            self.read(resources(None, c.byref(entry), 1, 0), expected)
+        for path in ("/root", "../path", "dir//x", "a/../x", "a\\b", b"\xff"):
+            self.check({**book(), path: b""}, expected=1)
+        for first, second in (("a", "A"), ("é", "e\u0301"), ("a", "a")):
+            rows = (Entry * 2)(Entry(first.encode(), b"", 0), Entry(second.encode(), b"", 0))
+            report = self.read(resources(None, rows, 2, 0), 1)
+            self.assertIn("OPF-060", {m["ID"] for m in report["messages"]})
+        self.check({**book(), "mimetype": b"application/epub+zip\n"}, expected=1)
+
+    def run_cli(self, *args, expected=0, cwd=None):
+        p = subprocess.run([cli, "--directory", *args], capture_output=True, timeout=10, cwd=cwd)
+        self.assertEqual(p.returncode, expected, p.stderr[:200])
+        return p
+
+    def test_cli(self):
+        original = book()
+        write(self.draft, original)
+        self.assertIn(b"Check ZIP integrity", self.run_cli(".", cwd=self.draft).stdout)
+        self.run_cli("--dependencies", self.draft, expected=2)
+        command = ["--incremental", "--stats", "--dependencies", "--json", "-", self.draft, self.draft]
+        p = self.run_cli(*command)
+        self.assertIn(b"reused=3", p.stderr)
+        self.assertEqual([json.loads(line) for line in p.stdout.splitlines()],
+                         [self.read(directory(None, self.path, 4))] * 2)
+        self.run_cli("--json", self.root / "draft.json", self.draft)
+        for dest in (self.draft / OPF, self.draft / "report.json", self.draft / NAV):
+            self.run_cli("--json", dest, self.draft, expected=2)
+        self.assertFalse((self.draft / "report.json").exists())
+        self.assertEqual((self.draft / OPF).read_text(), original[OPF])
+        os.link(self.draft / NAV, self.root / "alias")
+        self.run_cli("--json", self.root / "alias", self.draft, expected=2)
+        self.assertEqual((self.draft / NAV).read_text(), original[NAV])
+
+    @unittest.skipIf(os.name == "nt", "creating symlinks can require additional privileges on Windows")
+    def test_links_and_special_files(self):
+        write(self.draft, book())
+        alias = self.root / "alias"
+        alias.symlink_to(self.draft)
+        self.run_cli("--json", alias / NAV, self.draft, expected=2)
+        self.run_cli(str(alias) + "/", expected=2)
+        member = self.draft / "link"
+        member.symlink_to(self.root)
+        self.run_cli(self.draft, expected=2)
+        member.unlink()
+        target = self.root / "dangling"
+        target.symlink_to(self.draft / "new.json")
+        self.run_cli("--json", target, self.draft, expected=2)
+        os.mkfifo(member)
+        self.run_cli(self.draft, expected=2)
+
+
+if __name__ == "__main__":
+    unittest.main()

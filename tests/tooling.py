@@ -1,6 +1,8 @@
 """Regression tests for benchmark accounting and cross-mode comparisons."""
 from collections import Counter
 from pathlib import Path
+import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import batch_benchmark
 import benchmark
 import check_modes
+import recheck
 import compare
 
 cli = Path(sys.argv.pop(1)).resolve()
@@ -55,6 +58,41 @@ class ToolingTest(unittest.TestCase):
         self.assertEqual(len(benchmark.check_gate(report)), 1)
         report["all"]["wall_ms"]["epublint"]["median"] = 5
         self.assertEqual(len(benchmark.check_gate(report)), 2)
+
+    def test_restart_cache(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            src = root / "private-invented-title.epub"
+            folder = root / "results"
+            options = [sys.executable, str(Path(recheck.__file__)), "--cache-dir", str(folder)]
+            path = folder / recheck.NAME
+
+            def run(code, hit):
+                result = subprocess.run([*options, "--library", library, src], capture_output=True)
+                self.assertEqual(result.returncode, code, result.stderr[:200])
+                if hit is not None:
+                    self.assertEqual(json.loads(result.stdout)["reusedCleanResult"], hit)
+
+            src.write_bytes(pack(book()))
+            run(0, False)
+            run(0, True)
+            stored = path.read_bytes()
+            self.assertEqual(len(stored), len(recheck.MARKER) + 64)
+            self.assertNotIn(src.name.encode(), stored)
+            src.write_bytes(pack(changed(book(), CHAPTER, 'id="start"', 'id="moved"')))
+            run(1, False)
+            run(1, False)
+            self.assertEqual(stored, path.read_bytes())
+            neighbor = folder / "notes"
+            neighbor.write_text("keep")
+            subprocess.run([*options, "--clear"], check=True)
+            self.assertFalse(path.exists())
+            self.assertTrue(neighbor.exists())
+            path.write_bytes(b"unrelated file")
+            run(2, None)
+            self.assertEqual(path.read_bytes(), b"unrelated file")
+            self.assertEqual(subprocess.run([*options, "--clear"], capture_output=True).returncode, 2)
+            self.assertTrue(path.exists())
 
     def test_batch_and_library(self):
         with tempfile.TemporaryDirectory() as temp:
