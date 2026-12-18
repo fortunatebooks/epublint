@@ -89,6 +89,7 @@ class SessionTest(unittest.TestCase):
         tail = random.Random(31).randbytes(300000).hex()
         dense = changed(valid, CHAPTER, '</body>', '<p>' + tail + '</p></body>')
         with ZipFile(BytesIO(pack(dense))) as archive:
+            self.assertGreater(archive.getinfo(CHAPTER).file_size, 1024 * 1024)
             packed_size = archive.getinfo(CHAPTER).compress_size
         self.assertTrue(256 * 1024 < packed_size <= 512 * 1024)
         self.assertEqual(self.validate(dense, 0, 2), set())

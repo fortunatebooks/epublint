@@ -30,6 +30,21 @@ def zip64_directory(data):
     return data[:eocd] + end64 + locator + data[eocd:eocd + 8] + b"\xff" * 12 + data[eocd + 20:]
 
 
+def pad_last_stream(raw, before=0, after=b""):
+    """Add empty Deflate blocks or trailing bytes without breaking ZIP offsets."""
+    directory = raw.rindex(b"PK\x01\x02")
+    local = struct.unpack_from("<I", raw, directory + 42)[0]
+    old = struct.unpack_from("<I", raw, directory + 20)[0]
+    padding = b"\0\0\0\xff\xff" * ((before + 4) // 5)
+    extra = len(padding) + len(after)
+    raw = replace_int(replace_int(raw, directory + 20, "I", old + extra), local + 18, "I", old + extra)
+    end = raw.rindex(b"PK\x05\x06")
+    offset = struct.unpack_from("<I", raw, end + 16)[0]
+    raw = replace_int(raw, end + 16, "I", offset + extra)
+    start = local + 30 + sum(struct.unpack_from("<HH", raw, local + 26))
+    return raw[:start] + padding + raw[start:offset] + after + raw[offset:]
+
+
 class NonSeekable(io.BytesIO):
     def seek(self, *args):
         raise io.UnsupportedOperation()
@@ -123,18 +138,7 @@ class ArchiveTest(unittest.TestCase):
         del data[OPF]
         data[OPF] = ""
         raw = pack(data)
-        directory = raw.rindex(b"PK\x01\x02")
-        local = struct.unpack_from("<I", raw, directory + 42)[0]
-        old = struct.unpack_from("<I", raw, directory + 20)[0]
-        size = 3 * 1024 * 1024
-        padding = b"\0\0\0\xff\xff" * (size // 5 + 1)
-        raw = replace_int(replace_int(raw, directory + 20, "I", old + len(padding)),
-                          local + 18, "I", old + len(padding))
-        end = raw.rindex(b"PK\x05\x06")
-        offset = struct.unpack_from("<I", raw, end + 16)[0]
-        raw = replace_int(raw, end + 16, "I", offset + len(padding))
-        start = local + 30 + sum(struct.unpack_from("<HH", raw, local + 26))
-        streamed = raw[:start] + padding + raw[start:]
+        streamed = pad_last_stream(raw, 3 * 1024 * 1024)
         with zipfile.ZipFile(io.BytesIO(streamed)) as archive:
             self.assertEqual(archive.read(OPF), b"")
         simple, large = self.reports([pack(data), streamed])
@@ -214,6 +218,21 @@ class ArchiveTest(unittest.TestCase):
             self.assertEqual(valid["checker"]["nFatal"], 0)
             self.assertIn("PKG-004", [m["ID"] for m in invalid["messages"]])
 
+    def test_trailing_byte_before_last_xml_delivery(self):
+        # Keep the oversized URL in the final partial block. A trailing
+        # byte should be detected before that block reaches the XML parser.
+        items = book()
+        text = items.pop(CHAPTER)
+        link = '<a href="' + 'x' * 8193 + '"/>'
+        items[CHAPTER] = text.replace('</body>', ' ' * (1024 * 1024) + link + '</body>')
+        raw = pack(items)
+        for padding in (0, 256 * 1024):
+            with self.subTest(padding=padding):
+                plain, trailing = self.reports([pad_last_stream(raw, padding),
+                                                pad_last_stream(raw, padding, b"!")])
+                self.assertEqual([m["ID"] for m in plain["messages"]], ["LINT-001"])
+                self.assertEqual([m["ID"] for m in trailing["messages"]], ["PKG-004"])
+
     def test_long_chapter_crc(self):
         items = book()
         text = items.pop(CHAPTER)
@@ -223,10 +242,12 @@ class ArchiveTest(unittest.TestCase):
         local = struct.unpack_from("<I", raw, directory + 42)[0]
         crc = struct.unpack_from("<I", raw, directory + 16)[0]
         bad = replace_int(replace_int(raw, directory + 16, "I", crc ^ 1), local + 14, "I", crc ^ 1)
-        valid, damaged = self.reports([raw, bad])
-        self.assertEqual(valid["messages"], [])
-        self.assertEqual([m["ID"] for m in damaged["messages"]], ["PKG-004"])
-        self.assertEqual(damaged["messages"][0]["locations"][0]["path"], CHAPTER)
+        for padding in (0, 256 * 1024):
+            with self.subTest(padding=padding):
+                valid, damaged = self.reports([pad_last_stream(raw, padding), pad_last_stream(bad, padding)])
+                self.assertEqual(valid["messages"], [])
+                self.assertEqual([m["ID"] for m in damaged["messages"]], ["PKG-004"])
+                self.assertEqual(damaged["messages"][0]["locations"][0]["path"], CHAPTER)
 
     def test_large_manifest_fonts(self):
         # Generated dummy bytes, solely for ZIP integrity and signature checks.

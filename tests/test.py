@@ -225,10 +225,16 @@ class CliTest(unittest.TestCase):
         for path, value, line, column in [
                 (STYLE, '\n' + rule, 2, rule.index("url") + 1),
                 (STYLE, f'\n@import "{long_url}";', 2, 9),
-                (CHAPTER, inline, 3, rule.index("url") + 1)]:
+                (CHAPTER, inline, 3, rule.index("url") + 1),
+                (CHAPTER, page(f'<p\n style="background:url({long_url})"/>'), 3, 7)]:
             with self.subTest(path=path, line=line, column=column):
                 issue = self.check({**book(), path: value}, "LINT-001")
                 self.assertEqual(issue["locations"], [{"path": path, "line": line, "column": column}])
+
+    def test_style_attribute_points_to_opener(self):
+        chapter = page('<p\n id="start" style="padding:1px; background:url(no.png)"/>')
+        issue = self.check({**book(), CHAPTER: chapter}, "RSC-007")
+        self.assertEqual(issue["locations"], [{"path": CHAPTER, "line": 3, "column": 7}])
 
     def test_multiline_limit_points_to_opener(self):
         attrs = ' '.join(f'data-a{i}=""' for i in range(257))

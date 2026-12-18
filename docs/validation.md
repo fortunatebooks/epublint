@@ -44,6 +44,11 @@ specific problem.
 | Media | [publication.cpp](../src/publication.cpp) | Selected signatures and manifest types. ZIP integrity is checked separately. A matching signature cannot establish that every frame, glyph or pixel will decode. |
 | Links | [url.cpp](../src/url.cpp), [publication.cpp](../src/publication.cpp) | Resolve local paths and fragments, check manifest and spine relationships, declared features, supported fallbacks and remote resource rules. No network access or complete EPUB CFI interpretation. |
 
+For inline CSS in a `style` attribute, the reported location is the opening
+tag. The XML parser normalizes whitespace and expands character references,
+so a column in the resulting attribute value may have no exact match in the
+source. For a separate stylesheet we report the CSS token itself.
+
 ### A table example
 
 The HTML [table model](https://html.spec.whatwg.org/multipage/tables.html#attr-tdth-colspan)

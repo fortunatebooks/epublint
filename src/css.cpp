@@ -61,12 +61,15 @@ class Css : public Context {
     View s;
     size_t i = 0;
     Pos at;
+    bool from_attribute = false;
 
     char peek(size_t ahead = 0) const { return i + ahead < s.size() ? s[i + ahead] : '\0'; }
 
     char next() {
         char c = s[i++];
-        advance(at, s, i);
+        // The XML parser normalizes attributes and only gives us the
+        // position of the opening tag. Keep that reliable location.
+        if (!from_attribute) advance(at, s, i);
         return c;
     }
 
@@ -180,6 +183,7 @@ class Css : public Context {
         : Context{summary, file}, doc(summary), s(source), at(start) {}
 
     void parse(bool inline_style) {
+        from_attribute = inline_style;
         std::array<Block, 129> stack{};
         stack[0].declarations = inline_style;
         size_t depth = 0;

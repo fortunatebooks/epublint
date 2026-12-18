@@ -124,9 +124,13 @@ void exercise(libdeflate_decompressor* decoder, const Bytes& input, int level, i
     CHECK(deliver(data.size(), input.size(), crc ^ 1) == EPUBLINT_INFLATE_INTEGRITY);
     CHECK(deliver(data.size(), input.size() + 1, crc) == EPUBLINT_INFLATE_INTEGRITY);
     CHECK(deliver(data.size(), input.size() - 1, crc) == EPUBLINT_INFLATE_OVERSIZE);
+    // The single-block fixture fits in one window. No callback may
+    // observe its last bytes before the decoder accepts the stream.
     CHECK(deliver(data.size() - 1, input.size(), crc) == EPUBLINT_INFLATE_DAMAGED);
+    if (input.size() == 65536) CHECK(stream.calls == 0);
     data.push_back(0);
     CHECK(deliver(data.size(), input.size(), crc) == EPUBLINT_INFLATE_TRAILING);
+    if (input.size() == 65536) CHECK(stream.calls == 0);
     data.pop_back();
     // A failed windowed operation must leave an ordinary decoder usable.
     out.resize(input.size());

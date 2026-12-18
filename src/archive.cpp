@@ -516,10 +516,11 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
             z.avail_out = uInt(slab);
             int result = inflate(&z, Z_NO_FLUSH);
             if (result != Z_OK && result != Z_STREAM_END) bad("Damaged Deflate stream.", e.path);
+            if (result == Z_STREAM_END && z.total_in != e.packed)
+                bad("Trailing bytes after Deflate stream.", e.path);
             if (z.avail_out != slab) send(View(output, slab - z.avail_out));
             if (result == Z_STREAM_END) break;
         }
-        if (z.total_in != e.packed) bad("Trailing bytes after Deflate stream.", e.path);
         if (!produced && !e.size) send({});
     }
     if (produced != e.size || crc != e.crc) bad("ZIP size or CRC check failed.", e.path);
