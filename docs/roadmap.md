@@ -50,9 +50,11 @@ We started with a stylesheet that EPUBCheck accepted and EPUBLint rejected. The 
 
 We compared another 47 books from DAISY and Readium. The [results and instructions](results-0.7.md) show how to compare a set of books by number without putting the names or text into a bug report.
 
-## 0.8 — Handle difficult files predictably
+## 0.8 — Handle difficult files predictably · Released
 
-Test damaged archives and very large books. Measure memory, work and diagnostic limits. Cover paths that stop early, including the ones that fail before we can open a package.
+A book with a link on every line used to cost us a lot of memory. [Version 0.8.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.8.0) checks simple links as soon as it knows their targets and keeps a smaller index of IDs. It also streams large chapters and reports where a processing limit stopped the check.
+
+We [measured the difference](results-0.8.md) with generated chapters containing up to 500,001 links. We tested damaged archives, too, including a case where a broken ZIP prevented us from reading the last part of a chapter.
 
 ## 0.9 — Settle the integration contract
 

@@ -312,7 +312,8 @@ The [C header](../include/epublint/epublint.h) defines ABI version 1. Check
   separate sessions can run concurrently. The bundled decoder can use up to
   three extra threads across concurrent calls for large binary assets. Each
   call joins its helpers before returning. Use `-DEPUBLINT_WINDOWED_INFLATE=OFF`
-  to keep each library validation on the calling thread.
+  to keep each library validation on the calling thread. This also selects
+  zlib for [large compressed XML documents](validation.md#large-xml-documents).
 
 ## Use the Rust binding
 

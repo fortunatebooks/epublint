@@ -308,7 +308,7 @@ no worker pool alive between validation calls.
 | `EPUBLINT_BUILD_MAC_APP` | OFF | Build the [native Mac app](docs/mac.md) |
 | `EPUBLINT_BUILD_WEB` | OFF | Compile the [offline browser module](docs/downloads.md#build-and-test-the-browser-edition) with Emscripten |
 | `EPUBLINT_SYSTEM_DEPS` | OFF | Use installed Expat 2.6+, zlib, libdeflate and utf8proc |
-| `EPUBLINT_WINDOWED_INFLATE` | ON | Bound binary decode buffers and enable temporary helpers with the pinned libdeflate |
+| `EPUBLINT_WINDOWED_INFLATE` | ON | Use the bundled decoder for large XML and binary resources, with optional helpers for binary data |
 
 As a CMake subproject only the static library is enabled by default. For an
 offline system build, use `-DEPUBLINT_SYSTEM_DEPS=ON` and provide `pkg-config`

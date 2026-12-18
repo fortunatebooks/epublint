@@ -13,6 +13,7 @@ We compare the default check, with optional audits off. An error or fatal findin
 | 0.5.0 | 731 | 713 | 700 | 0 | 1 |
 | 0.6.0 | 731 | 713 | 700 | 0 | 1 |
 | 0.7.0 | 731 | 714 | 709 | 0 | 1 |
+| 0.8.0 | 731 | 714 | 709 | 0 | 1 |
 
 ## Command line
 
@@ -25,6 +26,7 @@ Each cell gives EPUBLint first and epubveri 0.58.0 second. We used an Apple M2 w
 | 0.5.0 | 2.920 / 7.841 | 13.744 / 21.599 | 2.047 / 6.688 | 3.438 / 13.297 | 1.913 / 6.390 |
 | 0.6.0 | 2.193 / 5.921 | 9.563 / 14.174 | 2.062 / 6.672 | 3.453 / 13.156 | 1.475 / 5.162 |
 | 0.7.0 | 2.210 / 6.088 | 9.982 / 14.207 | 2.047 / 6.656 | 3.469 / 13.281 | 1.499 / 5.321 |
+| 0.8.0 | 2.169 / 5.917 | 9.038 / 14.081 | 2.062 / 6.656 | 3.500 / 13.375 | 1.457 / 5.158 |
 
 There was other CPU activity during the 0.5 run. Both tools had higher median and p95 times than in the 0.4 run. Compare the pair within a row. A change between rows alone is weak evidence of a regression or a speedup.
 
@@ -39,6 +41,7 @@ The first three columns count books. The executable size is for the local arm64 
 | 0.5.0 | 701 | 732 | 712 | 1161240 | 6.970 | 0.357 |
 | 0.6.0 | 711 | 732 | 712 | 1187192 | 6.576 | 0.318 |
 | 0.7.0 | 708 | 732 | 712 | 1208728 | 6.610 | 0.318 |
+| 0.8.0 | 714 | 732 | 712 | 1208968 | 6.475 | 0.314 |
 
 ## Drafts in 0.5
 
