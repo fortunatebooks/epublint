@@ -10,6 +10,7 @@ We compare the default check, with optional audits off. An error or fatal findin
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 731 | 713 | 700 | 0 | 1 |
 | 0.4.0 | 731 | 713 | 700 | 0 | 1 |
+| 0.5.0 | 731 | 713 | 700 | 0 | 1 |
 
 ## Command line
 
@@ -19,6 +20,9 @@ Each cell gives EPUBLint first and epubveri 0.58.0 second. We used an Apple M2 w
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 2.188 / 6.069 | 9.170 / 14.574 | 1.984 / 6.656 | 3.391 / 13.438 | 1.468 / 5.263 |
 | 0.4.0 | 2.171 / 5.989 | 9.133 / 13.431 | 1.984 / 6.672 | 3.406 / 13.391 | 1.441 / 5.215 |
+| 0.5.0 | 2.920 / 7.841 | 13.744 / 21.599 | 2.047 / 6.688 | 3.438 / 13.297 | 1.913 / 6.390 |
+
+There was other CPU activity during the 0.5 run. Both tools had higher median and p95 times than in the 0.4 run. Compare the pair within a row. A change between rows alone is weak evidence of a regression or a speedup.
 
 ## Individual books and edits
 
@@ -28,6 +32,29 @@ The first three columns count books. The executable size is for the local arm64 
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 0.3.0 | 710 | 732 | 712 | 1082808 | 6.675 | 0.335 |
 | 0.4.0 | 710 | 732 | 712 | 1102040 | 6.607 | 0.324 |
+| 0.5.0 | 701 | 732 | 712 | 1161240 | 6.970 | 0.357 |
+
+## Drafts in 0.5
+
+In a separate run we tried the same one-chapter edit in three forms. The editor can skip creating an archive if it already has the buffers. With a folder, the time includes enumeration, opening and reading the files. We prepared both revisions before timing, alternated them 101 times on the M2 and compared every report with a fresh check. Each edit reused 101 resources. All times below are milliseconds.
+
+| Input | Fresh median | Fresh p95 | Edit median | Edit p95 |
+| --- | ---: | ---: | ---: | ---: |
+| EPUB in memory | 6.604 | 6.850 | 0.320 | 0.352 |
+| Named buffers | 5.877 | 6.387 | 0.371 | 0.457 |
+| Draft folder | 11.038 | 13.926 | 5.315 | 7.125 |
+
+We also tried 732 public fixtures. Python could read 728 as distinct named files. We compared two session calls with a fresh draft check for each one, with the accessibility option off and on. All 2,912 pairs matched, including the dependency lists.
+
+In the default mode, 722 of 728 drafts got the same verdict as the original archives. Three ZIPs had the wrong first entry, two had invalid UTF-8 file names and one had an extra field in the mimetype header. An unpacker can discard or transform all of that information. **Check the exported EPUB too.** Exact message lists matched on 713 books and the dependency lists matched on 726. The archive check stopped early on the two with malformed names.
+
+```sh
+for mode in archive directory resources; do
+  python3 tools/session_benchmark.py build/libepublint.dylib --mode "$mode"
+done
+python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/public.paths"
+python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/public.paths" --accessibility
+```
 
 ## Reproduce a row
 
