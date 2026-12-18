@@ -11,6 +11,7 @@ We compare the default check, with optional audits off. An error or fatal findin
 | 0.3.0 | 731 | 713 | 700 | 0 | 1 |
 | 0.4.0 | 731 | 713 | 700 | 0 | 1 |
 | 0.5.0 | 731 | 713 | 700 | 0 | 1 |
+| 0.6.0 | 731 | 713 | 700 | 0 | 1 |
 
 ## Command line
 
@@ -21,6 +22,7 @@ Each cell gives EPUBLint first and epubveri 0.58.0 second. We used an Apple M2 w
 | 0.3.0 | 2.188 / 6.069 | 9.170 / 14.574 | 1.984 / 6.656 | 3.391 / 13.438 | 1.468 / 5.263 |
 | 0.4.0 | 2.171 / 5.989 | 9.133 / 13.431 | 1.984 / 6.672 | 3.406 / 13.391 | 1.441 / 5.215 |
 | 0.5.0 | 2.920 / 7.841 | 13.744 / 21.599 | 2.047 / 6.688 | 3.438 / 13.297 | 1.913 / 6.390 |
+| 0.6.0 | 2.193 / 5.921 | 9.563 / 14.174 | 2.062 / 6.672 | 3.453 / 13.156 | 1.475 / 5.162 |
 
 There was other CPU activity during the 0.5 run. Both tools had higher median and p95 times than in the 0.4 run. Compare the pair within a row. A change between rows alone is weak evidence of a regression or a speedup.
 
@@ -33,6 +35,7 @@ The first three columns count books. The executable size is for the local arm64 
 | 0.3.0 | 710 | 732 | 712 | 1082808 | 6.675 | 0.335 |
 | 0.4.0 | 710 | 732 | 712 | 1102040 | 6.607 | 0.324 |
 | 0.5.0 | 701 | 732 | 712 | 1161240 | 6.970 | 0.357 |
+| 0.6.0 | 711 | 732 | 712 | 1187192 | 6.576 | 0.318 |
 
 ## Drafts in 0.5
 
@@ -55,6 +58,14 @@ done
 python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/public.paths"
 python3 tools/check_drafts.py --library build/libepublint.dylib --paths "$work/public.paths" --accessibility
 ```
+
+## Mac app in 0.6
+
+On the generated 100-chapter book, the direct call took **7.05 ms** and the Mac app took **7.88 ms** through layout. Both medians cover 51 checks with the file already on disk. The app dispatches validation to a background queue and presents the result on the main thread. The [test harness](mac.md#inside-the-app) skips application launch, file selection and drawing to the display.
+
+The AppKit test process had a physical footprint of 11.2 MiB with the initial window ready and 24.1 MiB after the checks. Peak RSS including shared framework pages was 74.2 MiB. These readings cover the whole test process. They measure a different workload from the CLI table.
+
+We also compared the WebAssembly and native JSON reports on the same 732 publications, eight additional public-domain books and 168 synthetic cases. All 7,264 comparisons matched across the eight combinations of accessibility, source excerpts and dependency reporting.
 
 ## Reproduce a row
 
