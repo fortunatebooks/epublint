@@ -1,6 +1,7 @@
 """Regression tests for benchmark accounting and cross-mode comparisons."""
 from collections import Counter
 from pathlib import Path
+import io
 import json
 import subprocess
 import sys
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import additional_samples
 import batch_benchmark
 import benchmark
+import benchmark_table
 import check_modes
 import media_cases
 import recheck
@@ -111,6 +113,63 @@ class ToolingTest(unittest.TestCase):
         self.assertEqual(len(benchmark.check_gate(report)), 1)
         report["all"]["wall_ms"]["epublint"]["median"] = 5
         self.assertEqual(len(benchmark.check_gate(report)), 2)
+
+    def test_three_way_benchmark(self):
+        versions = dict(epublint="1", epubveri="2", epubcheck="3")
+
+        def row(a, b, c):
+            return dict(epublint=[(1, 2, a, 1)], epubveri=[(3, 4, b, 2)], epubcheck=[(5, 6, c, 3)])
+
+        rows = [row(0, 0, 0), row(1, 1, 1), row(0, 0, 1), row(1, 0, 1)]
+        report = benchmark.results(rows, versions, 1, 42)
+        self.assertEqual(report["all"]["books"], 4)
+        self.assertEqual(report["same_verdict"]["books"], 2)
+        self.assertEqual(report["all_exit_zero"]["books"], 1)
+        self.assertEqual(report["all"]["wall_ms"]["epublint_lower_vs_epubcheck"], 4)
+        self.assertEqual(report["all"]["wall_ms"]["median_paired_ratio_vs_epubcheck"], 5)
+        self.assertEqual(report["all"]["peak_rss_mib"]["ratio_of_medians"], 2)
+        self.assertEqual(benchmark.check_gate(report), [])
+        report["same_verdict"]["peak_rss_mib"]["epubcheck"]["median"] = 2
+        self.assertIn("epubcheck", benchmark.check_gate(report)[0])
+        rows[1]["epubcheck"].append((5, 6, 0, 3))
+        with self.assertRaisesRegex(RuntimeError, "inconsistent"):
+            benchmark.results(rows, versions, 2, 42)
+
+    def test_three_way_table(self):
+        rows = [{"epublint": [(1, 1, 0, 0), (5, 2, 0, 1)],
+                 "epubcheck": [(80, 40, 1, 200), (90, 60, 1, 220)],
+                 "epubveri": [(3, 2, 1, 2), (5, 4, 1, 2)]}]
+        books = benchmark_table.medians(rows)
+        csv = io.StringIO()
+        benchmark_table.write_csv(books, csv)
+        csv.seek(0)
+        self.assertEqual(list(benchmark_table.read_csv(csv)), books)
+        benchmark_table.verify(books, io.StringIO("1\tERROR:RSC-005\n"))
+        with self.assertRaisesRegex(ValueError, "verdicts differ"):
+            benchmark_table.verify(books, io.StringIO("1\tWARNING:RSC-005\n"))
+        report = benchmark_table.table(benchmark.summarize(books, [0]))
+        self.assertIn("3.000 | 85.000 | 4.000", report)
+        rows[0]["epubcheck"][1] = (90, 60, 0, 220)
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            benchmark_table.medians(rows)
+        rows[0]["epubcheck"].pop()
+        with self.assertRaisesRegex(ValueError, "Missing"):
+            benchmark_table.medians(rows)
+
+    def test_epubcheck_command(self):
+        with tempfile.TemporaryDirectory() as folder:
+            jar = Path(folder) / "my checker.jar"
+            jar.touch()
+            run, probe = benchmark.epubcheck(sys.executable, jar)
+            self.assertEqual(run[-4:], ["-jar", str(jar.resolve()), "--json", "-"])
+            self.assertEqual(probe, run[:-2] + ["--version"])
+
+    def test_two_way_benchmark(self):
+        report = benchmark.results([{"epublint": [(1, 2, 0, 1)], "epubveri": [(2, 3, 0, 2)]}],
+                                   {"epublint": "1", "epubveri": "2"}, 1, 42)
+        self.assertEqual(report["both_exit_zero"]["books"], 1)
+        self.assertEqual(report["same_verdict"]["books"], 1)
+        self.assertEqual(report["all"]["wall_ms"]["epublint_lower"], 1)
 
     def test_comparison_by_version(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,4 +1,4 @@
-"""Paired fresh-process EPUB validation benchmark for macOS and Linux."""
+"""Compare fresh EPUB validator processes on macOS or Linux, optionally including EPUBCheck."""
 import argparse
 import json
 import math
@@ -47,10 +47,10 @@ def summarize(rows, indexes):
         return report
     for metric, index in [("wall_ms", 0), ("peak_rss_mib", 1), ("cpu_ms", 3)]:
         group = report[metric] = {}
-        paired = []
-        for name in ("epublint", "epubveri"):
+        paired = {}
+        for name in rows[indexes[0]]:
             series = [statistics.median(m[index] for m in rows[i][name]) for i in indexes]
-            paired.append(series)
+            paired[name] = series
             values = sorted(series)
             group[name] = {
                 "median": statistics.median(values), "p95": values[math.ceil(len(values) * 0.95) - 1],
@@ -58,11 +58,16 @@ def summarize(rows, indexes):
             }
             if index == 0:
                 group[name]["sum"] = sum(values)
-        group["epublint_lower"] = sum(a < b for a, b in zip(*paired))
-        # Very short runs can fit inside one CPU accounting tick.
-        if min(paired[0]) > 0:
-            group["ratio_of_medians"] = statistics.median(paired[1]) / statistics.median(paired[0])
-            group["median_paired_ratio"] = statistics.median(y / x for x, y in zip(*paired))
+        baseline = paired.pop("epublint")
+        for name, other in paired.items():
+            # Preserve the original two-tool JSON keys for existing scripts.
+            suffix = "" if name == "epubveri" else "_vs_" + name
+            group["epublint_lower" + suffix] = sum(x < y for x, y in zip(baseline, other))
+            # Very short runs can fit inside one CPU accounting tick.
+            if min(baseline) > 0:
+                group["ratio_of_medians" + suffix] = statistics.median(other) / statistics.median(baseline)
+                group["median_paired_ratio" + suffix] = statistics.median(
+                    y / x for x, y in zip(baseline, other))
     return report
 
 
@@ -76,17 +81,53 @@ def check_gate(report):
             continue
         for metric in ("wall_ms", "peak_rss_mib"):
             a = group[metric]["epublint"]
-            b = group[metric]["epubveri"]
-            for statistic in ("median", "p95"):
-                if a[statistic] >= b[statistic]:
-                    failures.append(f"{scope} {metric} {statistic}: {a[statistic]:.3f} >= {b[statistic]:.3f}")
+            for name in ("epubveri", "epubcheck"):
+                if name not in group[metric]:
+                    continue
+                b = group[metric][name]
+                for statistic in ("median", "p95"):
+                    if a[statistic] >= b[statistic]:
+                        failures.append(f"{scope} {metric} {statistic} vs {name}: "
+                                        f"{a[statistic]:.3f} >= {b[statistic]:.3f}")
     return failures
+
+
+def results(rows, versions, rounds, seed):
+    """Use the same input subset for every tool in each comparison."""
+    same, clean = [], []
+    for i, row in enumerate(rows):
+        codes = set()
+        for runs in row.values():
+            if len(set(m[2] for m in runs)) != 1:
+                raise RuntimeError("A validator gave inconsistent exit codes")
+            codes.add(runs[0][2])
+        if len(codes) == 1:
+            same.append(i)
+            if codes == {0}:
+                clean.append(i)
+    return {"versions": versions, "rounds": rounds, "seed": seed,
+            "all": summarize(rows, range(len(rows))),
+            "same_verdict": summarize(rows, same),
+            "all_exit_zero" if "epubcheck" in versions else "both_exit_zero": summarize(rows, clean)}
+
+
+def epubcheck(java, jar):
+    # The official CLI writes JSON to stdout with --json -. Keep the same
+    # JVM, JAR and options for the version probe and for every timed launch.
+    base = [binary(java), "-Djava.awt.headless=true", "-Djavax.xml.accessExternalDTD=",
+            "-Djavax.xml.accessExternalSchema=", "-jar", str(jar.resolve(strict=True))]
+    return base + ["--json", "-"], base + ["--version"]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--epublint", default="epublint")
     ap.add_argument("--epubveri", default="epubveri")
+    ap.add_argument("--epubcheck-jar", type=Path,
+                    help="Include a fresh JVM per book using the official EPUBCheck distribution")
+    ap.add_argument("--java", default="java", help="Java executable for --epubcheck-jar")
+    ap.add_argument("--progress-every", type=int, default=0, metavar="N",
+                    help="Log progress to stderr every N inputs per round")
     ap.add_argument("--paths", type=argparse.FileType("r", encoding="utf8"), default=sys.stdin)
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--seed", type=int, default=2026)
@@ -96,38 +137,47 @@ def main():
     args = ap.parse_args()
     if sys.platform not in ("darwin", "linux") or args.rounds < 1:
         ap.error("Use macOS or Linux with at least one round")
+    if args.raw and args.raw.exists():
+        ap.error("Choose a new file for --raw")
+    if args.progress_every < 0:
+        ap.error("Use a nonnegative interval for --progress-every")
     paths = input_paths(args.paths)
     commands = {"epublint": [binary(args.epublint), "--json", "-", "--"],
                 "epubveri": [binary(args.epubveri), "--format", "json", "-i"]}
+    probes = {name: [cmd[0], "--version"] for name, cmd in commands.items()}
+    if args.epubcheck_jar:
+        if not args.epubcheck_jar.is_file():
+            ap.error("Expected a readable EPUBCheck JAR")
+        commands["epubcheck"], probes["epubcheck"] = epubcheck(args.java, args.epubcheck_jar)
     rng = random.Random(args.seed)
     rows = [{k: [] for k in commands} for _ in paths]
     # Warm the executable filesystem cache without reusing a process.
     versions = {}
-    for name, cmd in commands.items():
-        version = subprocess.run([cmd[0], "--version"], check=True, capture_output=True, text=True)
-        versions[name] = (version.stdout or version.stderr).strip().splitlines()[0]
+    for name, probe in probes.items():
+        version = subprocess.run(probe, check=True, capture_output=True, text=True)
+        # Java can also print environment settings on stderr. Keep only the
+        # checker version banner so those settings never reach the report.
+        lines = (version.stdout + "\n" + version.stderr).splitlines()
+        banner = next((line.strip() for line in lines
+                       if line.strip().lower().startswith(name + " ")), None)
+        if not banner:
+            ap.error(f"Could not identify {name} from its version banner")
+        versions[name] = banner
     indexes = list(range(len(paths)))
     order = list(commands)
     for round_number in range(args.rounds):
         rng.shuffle(indexes)
-        for i in indexes:
+        for count, i in enumerate(indexes, 1):
             rng.shuffle(order)
             for name in order:
                 rows[i][name].append(measure(commands[name] + [paths[i]]))
+            if args.progress_every > 0 and count % args.progress_every == 0:
+                print(f"Round {round_number + 1}/{args.rounds}, {count}/{len(paths)}", file=sys.stderr)
         print(f"Finished round {round_number + 1}/{args.rounds}", file=sys.stderr)
     if args.raw:
         with args.raw.open("x") as out:
             json.dump(rows, out)
-    for row in rows:
-        for runs in row.values():
-            if len(set(m[2] for m in runs)) != 1:
-                raise RuntimeError("A validator gave inconsistent exit codes")
-    same = [i for i, row in enumerate(rows) if row["epublint"][0][2] == row["epubveri"][0][2]]
-    clean = [i for i in same if rows[i]["epublint"][0][2] == 0]
-    report = {"versions": versions, "rounds": args.rounds, "seed": args.seed,
-              "all": summarize(rows, indexes),
-              "same_verdict": summarize(rows, same),
-              "both_exit_zero": summarize(rows, clean)}
+    report = results(rows, versions, args.rounds, args.seed)
     if args.require_win:
         report["gate_failures"] = check_gate(report)
     print(json.dumps(report, indent=2))
