@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 
+from versions import examples as version_examples
 from books import book, changed, pack, page, CHAPTER, CONTROL, NAV, OPF, STYLE
 
 CLI = Path(sys.argv.pop(1)).resolve()
@@ -359,6 +360,19 @@ class CliTest(unittest.TestCase):
         for bad in (one * 2 + total, one + total * 2, one + total + one.replace("#mo", "#ch")):
             self.check(overlay(bad), "RSC-005")
 
+        data = changed(data, OPF, "</manifest>",
+                       '<item id="mo2" href="b.smil" media-type="application/smil+xml"/>'
+                       '<item id="ch2" href="text/next.xhtml" media-type="application/xhtml+xml" '
+                       'media-overlay="mo2"/></manifest>')
+        data = changed(data, OPF, "</spine>", '<itemref idref="ch2"/></spine>')
+        data["EPUB/text/next.xhtml"] = data[CHAPTER]
+        data["EPUB/b.smil"] = data["EPUB/a.smil"].replace("chapter.xhtml", "next.xhtml")
+        both = one + '<meta property="media:duration" refines="#mo2">0.5min</meta>'
+        self.check(overlay(both + total.replace("60.2s", "90200ms")))
+        self.check(overlay(both + total), "MED_016", warning=True)
+        partial = self.all_findings(overlay(one + total.replace("60.2s", "90s")))
+        self.assertEqual({m["ID"] for m in partial}, {"RSC-005"})
+
     def test_external_svg_embeds(self):
         original = changed(book(), OPF, "</manifest>",
                            '<item id="art" href="art.svg" media-type="image/svg+xml"/></manifest>')
@@ -429,16 +443,10 @@ class CliTest(unittest.TestCase):
         self.assertIn("width", findings[0]["message"])
         self.assertIn("height", findings[1]["message"])
 
-    def test_style_and_param_by_version(self):
-        for epub3 in (False, True):
-            data = book(epub3)
-            add = lambda markup: changed(data, CHAPTER, "</head>", markup + "</head>")
-            self.check(add('<style type="TEXT/CSS">p {color: red}</style>'))
-            self.check(add('<style>p {color: red}</style>'), None if epub3 else "RSC-005")
-            param = '<object data="../style.css"><param name="size" value="12"/>Text</object>'
-            self.check(changed(data, CHAPTER, '</p>', param + '</p>'), "RSC-005" if epub3 else None)
-        self.check(add('<style type="xhtml/css">p {color: red}</style>'), "RSC-005")
-        self.check(changed(book(False), CHAPTER, '</p>', '<param name="size"/></p>'), "RSC-005")
+    def test_side_by_side(self):
+        for epub3, name, data, expected in version_examples():
+            with self.subTest(epub3=epub3, name=name):
+                self.check(data, expected)
 
     def test_version_specific_constraints(self):
         v2, v3 = book(False), book()
