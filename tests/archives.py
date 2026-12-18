@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-from books import OPF, STYLE, book, pack
+from books import CHAPTER, OPF, STYLE, book, pack
 
 CLI = Path(sys.argv.pop(1)).resolve()
 
@@ -213,6 +213,20 @@ class ArchiveTest(unittest.TestCase):
             valid, invalid = self.reports([data, bad])
             self.assertEqual(valid["checker"]["nFatal"], 0)
             self.assertIn("PKG-004", [m["ID"] for m in invalid["messages"]])
+
+    def test_long_chapter_crc(self):
+        items = book()
+        text = items.pop(CHAPTER)
+        items[CHAPTER] = text.replace('</body>', '<p>More text.</p>' * 100000 + '</body>')
+        raw = pack(items)
+        directory = raw.rindex(b"PK\x01\x02")
+        local = struct.unpack_from("<I", raw, directory + 42)[0]
+        crc = struct.unpack_from("<I", raw, directory + 16)[0]
+        bad = replace_int(replace_int(raw, directory + 16, "I", crc ^ 1), local + 14, "I", crc ^ 1)
+        valid, damaged = self.reports([raw, bad])
+        self.assertEqual(valid["messages"], [])
+        self.assertEqual([m["ID"] for m in damaged["messages"]], ["PKG-004"])
+        self.assertEqual(damaged["messages"][0]["locations"][0]["path"], CHAPTER)
 
     def test_large_manifest_fonts(self):
         # Generated dummy bytes, solely for ZIP integrity and signature checks.

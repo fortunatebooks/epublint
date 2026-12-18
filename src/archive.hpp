@@ -100,7 +100,8 @@ class Archive {
     // Loose media has no CRC to compute. Only fetch the header the rules need.
     View loose_header(const Entry& e);
     View packed(const Entry& e);
+    enum class Delivery { general, xml };
     void consume(const Entry& e, const Consumer& sink, std::optional<View> loaded = {},
-                 size_t buffer_limit = 6 * MiB);
+                 Delivery mode = Delivery::general);
 };
 } // namespace lint

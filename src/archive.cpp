@@ -1,5 +1,9 @@
 #include "archive.hpp"
 #include "resources.hpp"
+#ifdef EPUBLINT_WINDOWED_INFLATE
+#include "epublint_scan.h"
+#include <exception>
+#endif
 #include <libdeflate.h>
 #include <utf8proc.h>
 #include <zlib.h>
@@ -96,13 +100,54 @@ void check_path(Context c) {
     }
 }
 
+#ifdef EPUBLINT_WINDOWED_INFLATE
+// For a long chapter with a small packed representation, feed the parser
+// directly from the sliding window. No XML or CRC work needs to be repeated.
+void stream_xml(libdeflate_decompressor* decoder, const Entry& e, View bytes, Scratch& scratch,
+                const Archive::Consumer& sink) {
+    struct Output {
+        const Archive::Consumer& callback;
+        std::exception_ptr pending;
+
+        static int emit(void* p, const unsigned char* data, size_t size) noexcept {
+            auto& self = *static_cast<Output*>(p);
+            try {
+                self.callback({reinterpret_cast<const char*>(data), size});
+                return 1;
+            } catch (...) {
+                self.pending = std::current_exception();
+                return 0;
+            }
+        }
+    } state{sink, {}};
+
+    epublint_output output{&state, Output::emit};
+    constexpr auto capacity = 128 * KiB;
+    const auto result = epublint_inflate(decoder, bytes.data(), bytes.size(), scratch.acquire(capacity),
+                                         capacity, e.size, e.crc, nullptr, nullptr, &output);
+    if (state.pending) std::rethrow_exception(state.pending);
+    switch (result) {
+    case EPUBLINT_INFLATE_OK:
+        return;
+    case EPUBLINT_INFLATE_OVERSIZE:
+        bad("Resource exceeds its declared size.", e.path);
+    case EPUBLINT_INFLATE_TRAILING:
+        bad("Trailing bytes after Deflate stream.", e.path);
+    case EPUBLINT_INFLATE_INTEGRITY:
+        bad("ZIP size or CRC check failed.", e.path);
+    case EPUBLINT_INFLATE_DAMAGED:
+        bad("Damaged Deflate stream.", e.path);
+    }
+}
+#endif
+
 constexpr size_t slab = 64 * KiB;
 
 // Independent caps keep the two reusable payload buffers within 9 MiB even
 // when the largest packed and expanded members are different entries.
-bool contiguous(const Entry& e, size_t buffer_limit) {
+bool contiguous(const Entry& e) {
     if (!e.method) return e.size <= slab;
-    return e.size <= buffer_limit && e.packed <= 3 * MiB &&
+    return e.size <= 6 * MiB && e.packed <= 3 * MiB &&
            (e.size <= 2 * MiB || e.packed * 20ULL <= e.size * 19ULL);
 }
 } // namespace
@@ -404,8 +449,7 @@ View Archive::packed(const Entry& e) {
     return file_.read(e.start, e.packed, compressed_);
 }
 
-void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded,
-                      size_t buffer_limit) {
+void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> loaded, Delivery mode) {
     if (auto files = file_.resources()) {
         if (loaded)
             sink(*loaded);
@@ -420,7 +464,15 @@ void Archive::consume(const Entry& e, const Consumer& sink, std::optional<View> 
         crc = libdeflate_crc32(crc, part.data(), part.size());
         sink(part);
     };
-    if (contiguous(e, buffer_limit)) {
+    const bool large_xml = mode == Delivery::xml && e.size > MiB;
+#ifdef EPUBLINT_WINDOWED_INFLATE
+    if (large_xml && e.method && e.packed <= 256 * KiB) {
+        if (!decoder_) decoder_.reset(libdeflate_alloc_decompressor());
+        if (!decoder_) throw std::bad_alloc();
+        return stream_xml(decoder_.get(), e, loaded ? *loaded : packed(e), plain_, sink);
+    }
+#endif
+    if (!large_xml && contiguous(e)) {
         auto bytes = loaded ? *loaded : packed(e);
         if (!e.method)
             send(bytes);

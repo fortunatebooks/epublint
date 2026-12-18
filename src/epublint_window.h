@@ -8,6 +8,8 @@ struct epublint_window {
     struct epublint_input* source;
     size_t retired;
     bool mostly_literals;
+    struct epublint_output* output;
+    bool oversized;
 };
 
 /* Leave eight bytes before the new cursor. A stored block or end-of-stream
@@ -38,12 +40,17 @@ static bool epublint_slide(struct epublint_window* window, u8* out, u8** next, b
     const size_t history = last ? 0 : DEFLATE_MAX_MATCH_OFFSET;
     const size_t available = (size_t)(*next - out);
     size_t n;
-    if (available > window->remaining || available < history) return false;
+    if (available > window->remaining) {
+        window->oversized = true;
+        return false;
+    }
+    if (available < history) return false;
     n = available - history;
     if (window->prefix && n) {
         memcpy(window->prefix, out, n < 64 ? n : 64);
         window->prefix = NULL;
     }
+    if (n && window->output && !window->output->write(window->output->context, out, n)) return false;
     window->crc = libdeflate_crc32(window->crc, out, n);
     window->remaining -= n;
     if (!last) {

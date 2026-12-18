@@ -8,26 +8,26 @@ We ran both versions on the same Apple M1 with 8 GB of RAM. Each cell is the med
 
 | Generated input | 0.7 ms | 0.8 ms | 0.7 peak MiB | 0.8 peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Two-byte file | 1.75 | 1.86 | 1.91 | 1.91 |
-| Missing package | 1.71 | 1.85 | 2.11 | 2.12 |
-| Oversized container XML | 1.69 | 1.84 | 2.02 | 2.02 |
-| XML nesting limit | 1.91 | 2.10 | 2.50 | 2.50 |
-| 25,000 invalid paragraphs | 10.04 | 10.24 | 3.47 | 3.48 |
-| 500 IDs | 1.95 | 2.07 | 2.42 | 2.42 |
-| 50,000 IDs | 17.38 | 16.12 | 7.36 | 5.72 |
-| 200,000 IDs | 66.43 | 59.06 | 21.58 | 13.69 |
-| 100,000 links backward | 38.28 | 28.02 | 20.56 | 2.55 |
-| 100,000 links forward | 38.49 | 31.75 | 20.56 | 9.22 |
-| Record limit, backward links | 142.72 | 130.48 | 73.03 | 2.66 |
-| Record limit, forward links | 143.86 | 143.07 | 73.03 | 29.17 |
-| 4 MiB of prose | 11.11 | 12.18 | 6.42 | 2.59 |
-| 32 MiB of prose | 82.32 | 82.89 | 2.73 | 2.73 |
+| Two-byte file | 1.72 | 1.87 | 1.91 | 1.89 |
+| Missing package | 1.70 | 1.84 | 2.11 | 2.12 |
+| Oversized container XML | 1.69 | 1.84 | 2.02 | 1.98 |
+| XML nesting limit | 1.89 | 2.10 | 2.50 | 2.50 |
+| 25,000 invalid paragraphs | 10.06 | 10.09 | 3.47 | 3.48 |
+| 500 IDs | 1.93 | 2.05 | 2.42 | 2.39 |
+| 50,000 IDs | 17.46 | 15.53 | 7.36 | 5.53 |
+| 200,000 IDs | 66.29 | 58.61 | 21.58 | 13.66 |
+| 100,000 links backward | 38.27 | 27.31 | 20.56 | 2.59 |
+| 100,000 links forward | 38.58 | 31.14 | 20.56 | 9.14 |
+| Record limit, backward links | 142.07 | 126.78 | 73.03 | 2.69 |
+| Record limit, forward links | 143.01 | 138.11 | 73.03 | 29.11 |
+| 4 MiB of prose | 11.06 | 11.14 | 6.42 | 2.61 |
+| 32 MiB of prose | 82.10 | 74.75 | 2.73 | 2.78 |
 
 The two link tests repeat the same target. In the first, all the links point back to an ID the reader has seen. In the second, that ID comes last. The record-limit examples use 500,001 links and are meant to stop early. The other records in the package count toward the same limit. A real book with lots of different long URLs can use more memory.
 
 On a small input the time to launch the validator is a large part of the total. We saw some slightly slower runs on the smallest cases. The clearest differences were in the chapters with many IDs or links.
 
-The 4 MiB chapter is a useful counterexample. This is plain, repetitive text with almost nothing to index. Streaming used 2.59 MiB of memory instead of 6.42 MiB and took about one millisecond longer. The 32 MiB chapter already used the streaming reader in 0.7.
+The 4 MiB chapter has almost nothing to index. Peak memory fell from 6.42 to 2.61 MiB at a cost of 0.08 ms in this run. We were already streaming the 32 MiB chapter in 0.7. Here the new decoder saved 7.35 ms and used another 0.05 MiB.
 
 ## Where the memory goes
 
@@ -37,7 +37,7 @@ The location of an ID matters if another element in that chapter uses the same I
 
 A link to a section at the top of the current chapter is another opportunity to give memory back early. If the ID already exists and the link is a simple fragment, we can finish that check while reading the paragraph. A link to a later section has to wait. We keep the URL and optional type together and store offsets into that text. Both kinds of link count toward the work limit. Moving the target above the link cannot get a book past the limit.
 
-For compressed XML larger than 1 MiB we send 64 KiB blocks to the XML parser. A test splits a Japanese character in an ID between two blocks, then changes the ID and changes it back in an editing session.
+We [stream compressed XML over 1 MiB](validation.md#large-xml-documents). A chapter with a lot of repeated text can fit in a few kilobytes on disk. That lets the bundled decoder read the entire compressed input at once and pass the text to Expat through a small sliding window. We use zlib for larger inputs. We tested both paths with edits to an ID containing a Japanese character, including a case that splits the character across two input blocks.
 
 ## What happens when a check stops
 

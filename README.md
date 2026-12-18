@@ -243,9 +243,10 @@ illustrated book does not have to be resident at once. When the ZIP directory
 search reads the entire file, subsequent reads borrow those same bytes.
 
 **Keep small resources fast and large resources bounded.** The XML reader
-keeps a single buffer for small chapters and streams compressed documents
-over 1 MiB through zlib in 64 KiB blocks. A chapter with thousands of
-links can then release its text as we collect the targets. Other readers
+keeps a single buffer for small compressed chapters. Over 1 MiB, it
+streams the text to Expat. If the packed data fits in 256 KiB, our bundled
+decoder uses a 128 KiB sliding window. Otherwise zlib sends 64 KiB blocks.
+We can release the prose as we collect the link targets. Other readers
 can use libdeflate for entries up to 2 MiB, or up to 6 MiB if the data
 compresses well and fits in a 3 MiB input buffer. Stored entries can pass
 straight to the consumer.

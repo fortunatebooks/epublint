@@ -90,6 +90,44 @@ void exercise(libdeflate_decompressor* decoder, const Bytes& input, int level, i
     data.push_back(0);
     CHECK(!scan(data.size(), input.size(), crc));
     data.pop_back();
+
+    // XML uses a smaller output window. Compare every byte, not just its
+    // checksum, and fail in the middle of a delivery before reusing the decoder.
+    struct Stream {
+        std::span<const unsigned char> remaining;
+        size_t calls = 0;
+        size_t fail_at = 0;
+
+        static int emit(void* context, const unsigned char* chunk, size_t size) {
+            auto& stream = *static_cast<Stream*>(context);
+            CHECK(size && size <= stream.remaining.size());
+            CHECK(std::equal(chunk, chunk + size, stream.remaining.begin()));
+            stream.remaining = stream.remaining.subspan(size);
+            return ++stream.calls != stream.fail_at;
+        }
+    } stream{input};
+
+    epublint_output sink{&stream, Stream::emit};
+    Bytes small(128 * 1024);
+    auto deliver = [&](size_t packed, size_t size, std::uint32_t checksum, size_t stop = 0) {
+        stream = {input, 0, stop};
+        return epublint_inflate(decoder, data.data(), packed, small.data(), small.size(), size, checksum,
+                                nullptr, nullptr, &sink);
+    };
+    CHECK(deliver(data.size(), input.size(), crc) == EPUBLINT_INFLATE_OK);
+    CHECK(stream.remaining.empty());
+    if (input.size() > 2 * small.size()) {
+        CHECK(stream.calls >= 3);
+        CHECK(deliver(data.size(), input.size(), crc, 2) == EPUBLINT_INFLATE_DAMAGED);
+        CHECK(stream.calls == 2 && !stream.remaining.empty());
+    }
+    CHECK(deliver(data.size(), input.size(), crc ^ 1) == EPUBLINT_INFLATE_INTEGRITY);
+    CHECK(deliver(data.size(), input.size() + 1, crc) == EPUBLINT_INFLATE_INTEGRITY);
+    CHECK(deliver(data.size(), input.size() - 1, crc) == EPUBLINT_INFLATE_OVERSIZE);
+    CHECK(deliver(data.size() - 1, input.size(), crc) == EPUBLINT_INFLATE_DAMAGED);
+    data.push_back(0);
+    CHECK(deliver(data.size(), input.size(), crc) == EPUBLINT_INFLATE_TRAILING);
+    data.pop_back();
     // A failed windowed operation must leave an ordinary decoder usable.
     out.resize(input.size());
     CHECK(libdeflate_deflate_decompress(decoder, data.data(), data.size(), out.data(), out.size(),

@@ -59,8 +59,9 @@ function(epublint_windowed_inflate)
         }
         REFILL_BITS();" body "${body}")
   string(REPLACE "block_done:\n\t/* Finished decoding a block */" "block_done:
-    if (d->window && (is_final_block || (size_t)(out_next - (u8 *)out) >= out_nbytes_avail / 2)) {
-        if (!epublint_slide(d->window, out, &out_next, is_final_block))
+    if (d->window && !is_final_block && (size_t)(out_next - (u8 *)out) >= out_nbytes_avail / 2) {
+        SAFETY_CHECK(overread_count <= ((u8)bitsleft >> 3));
+        if (!epublint_slide(d->window, out, &out_next, false))
             return LIBDEFLATE_BAD_DATA;
     }" body "${body}")
   # The include must be inside the do/while, before consuming the first

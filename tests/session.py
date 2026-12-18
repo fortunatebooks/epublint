@@ -4,6 +4,9 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from io import BytesIO
+import random
+from zipfile import ZipFile
 
 from books import CHAPTER, NAV, OPF, STYLE, book, changed, pack
 
@@ -80,6 +83,28 @@ class SessionTest(unittest.TestCase):
         edited = changed(valid, CHAPTER, 'id="海"', 'id="港"')
         self.assertEqual(self.validate(edited, 1, 2), {"RSC-012"})
         self.assertEqual(self.validate(valid, 0, 2), set())
+
+        # A larger packed representation uses the zlib reader even on a
+        # bundled build. The compressed chapter is still eligible for caching.
+        tail = random.Random(31).randbytes(300000).hex()
+        dense = changed(valid, CHAPTER, '</body>', '<p>' + tail + '</p></body>')
+        with ZipFile(BytesIO(pack(dense))) as archive:
+            packed_size = archive.getinfo(CHAPTER).compress_size
+        self.assertTrue(256 * 1024 < packed_size <= 512 * 1024)
+        self.assertEqual(self.validate(dense, 0, 2), set())
+        self.assertEqual(self.validate(dense, 0, 3), set())
+        edited = changed(dense, CHAPTER, 'id="海"', 'id="港"')
+        self.assertEqual(self.validate(edited, 1, 2), {"RSC-012"})
+        self.assertEqual(self.validate(dense, 0, 2), set())
+
+    def test_large_xml_can_stop_and_reset(self):
+        # A limit reached inside a delivery callback must reach the caller
+        # with its original diagnostic. Do not retry or cache the partial XML.
+        prefix = '<p>sample</p>\n' * 90000
+        markup = prefix + '<a href="' + 'x' * 8193 + '"/>'
+        data = changed(book(), CHAPTER, '<body>', '<body>' + markup)
+        self.assertEqual(self.validate(data, 1, 0), {"LINT-001"})
+        self.assertEqual(self.validate(book(), 0, 0), set())
 
     def test_changed_chapter_can_exhaust_budget_in_cached_navigation(self):
         # The navigation document fits on its own. After the edit only the

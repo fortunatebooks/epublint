@@ -63,6 +63,20 @@ cells. For EPUB 3, the engine also checks the integer bounds on spans and
 resolves `headers` to header cells in the same table. It does not build a
 full two-dimensional grid to test every possible overlap.
 
+## Large XML documents
+
+For Deflate-compressed XML over 1 MiB, we feed Expat a sequence of blocks.
+The bundled decoder takes the fast path when at most 256 KiB of packed
+bytes produce the document. It keeps 32 KiB of history in a 128 KiB output
+window. The parser finishes each block before the decoder reuses the space.
+The last block waits for the decoder to confirm the stream ended correctly.
+The other path uses zlib with 64 KiB blocks. Builds with a system copy of
+libdeflate use this second path for all large compressed XML.
+
+Both readers check the ZIP size and CRC. The [generated chapter
+tests](results-0.8.md) compare peak memory and elapsed time. The memory
+figures include startup, the XML parser and any IDs or links we keep.
+
 ## Large binary resources
 
 When an archive expands to at least 4 MiB and has a single rendition, the

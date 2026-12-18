@@ -212,7 +212,7 @@ bool Xml::parse(Archive& archive, const Entry& entry, Visitor& doc, std::optiona
     try {
         // Expat can consume small blocks directly. On a chapter full of
         // IDs, avoid retaining the entire expanded XML beside the index.
-        archive.consume(entry, feed, loaded, MiB);
+        archive.consume(entry, feed, loaded, Archive::Delivery::xml);
         if (!callbacks.abort) doc.finish();
         return !callbacks.abort;
     } catch (Stop& stop) {
