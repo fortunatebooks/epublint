@@ -100,6 +100,8 @@ def run(cmd, report, ace, sample_rss):
             raise ValueError("Incomplete EPUBLint result")
         findings = [m["ID"] for m in data["messages"]]
     peak = usage.ru_maxrss / (1024 ** 2 if sys.platform == "darwin" else 1024)
+    if sample_rss and not total:
+        raise RuntimeError("No RSS snapshot of Ace. Repeat the measurement.")
     return ms, total if sample_rss else peak, sorted(findings)
 
 

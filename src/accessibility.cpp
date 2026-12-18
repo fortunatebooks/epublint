@@ -86,9 +86,12 @@ void AccessMetadata::finish(Context c) const {
 
 void Accessibility::image(Attrs a, Frame& f) {
     View alt = a.get("alt"), title = trim(a.get("title"));
-    bool decorative =
-        !a.contains("tabindex") && (presentation(trim(a.get("role"))) || (alt.data() && alt.empty()));
-    f.named = readable(alt) || labelled(a) || readable(title);
+    bool focusable = a.contains("tabindex");
+    bool explicit_label = labelled(a);
+    bool suppressed = presentation(trim(a.get("role"))) && !focusable && !explicit_label &&
+                      !a.contains("aria-describedby") && !a.contains("aria-details");
+    bool decorative = suppressed || (!focusable && alt.data() && alt.empty());
+    f.named = !suppressed && (readable(alt) || explicit_label || readable(title));
     if (decorative && !f.named) {
         if (!decoration_review)
             reader.review("A11Y-003",
@@ -143,7 +146,10 @@ void Accessibility::open(size_t depth, QName n, Attrs a) {
     View tag = n.local;
     if (reader.v3 && tag == "nav" && has(a.get("type", ns_epub), "toc") && !has(role, "doc-toc"))
         reader.warn("A11Y-021", "Consider adding the doc-toc role to the table of contents.", reader.pos());
-    if (tag == "img") image(a, f);
+    if (tag == "img") {
+        image(a, f);
+        return;
+    }
     if ((tag == "main" && role.empty()) || ieq(role, "main")) {
         if (++mains > 1)
             reader.warn("A11Y-015", "More than one main landmark is exposed in the markup.", reader.pos());

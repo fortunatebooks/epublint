@@ -65,6 +65,12 @@ class Audit(unittest.TestCase):
         self.check(cases["broken-aria"], "RSC-005")
         self.assertEqual(self.check(cases["no-hazard"], "A11Y-012")["nError"], 1)
 
+    def test_missing_file(self):
+        with tempfile.TemporaryDirectory() as temp:
+            proc = subprocess.run([CLI, "--accessibility", Path(temp) / "gone.epub"], capture_output=True)
+            self.assertEqual(proc.returncode, 2)
+            self.assertNotIn(b"Human review", proc.stderr)
+
     def test_language_and_metadata(self):
         self.check(sample(v3=False))
         self.check(sample(v3=False, omit="accessMode"), "A11Y-010")
@@ -87,6 +93,10 @@ class Audit(unittest.TestCase):
             self.check(sample(f'<div {attrs}><h1></h1>{image % ""}</div>'))
         for attrs in ('aria-label="Dot"', 'aria-labelledby="start"', 'title="Dot"', 'alt="Dot"'):
             self.check(sample("<h1>" + (image % attrs) + "</h1>" + (image % attrs)), "A11Y-002")
+        for attr in ('alt="Ornament"', 'title="Decoration"'):
+            self.check(sample('<h1>' + (image % ('role="presentation" ' + attr)) + '</h1>'),
+                       "A11Y-003", "A11Y-007")
+        self.check(sample('<h1>' + (image % 'role="presentation" aria-label="One"') + '</h1>'), "A11Y-002")
         self.check(sample(image % 'role="presentation"'), "A11Y-003")
         self.check(sample(image % 'tabindex="0" role="presentation"'), "A11Y-001")
         self.check(sample(image % 'id="i" aria-labelledby="i"'), "A11Y-001")
@@ -100,6 +110,7 @@ class Audit(unittest.TestCase):
         self.check(sample('<h1>One</h1><h5 hidden="">Hidden</h5><h2>Two</h2>'))
 
     def test_aria_and_landmarks(self):
+        self.check(sample('<h1>A</h1><div role="heading">B</div><h4>C</h4>'), "A11Y-016", "A11Y-006")
         self.check(sample('<div role="heading">One</div>'), "A11Y-016")
         self.check(sample('<div role="heading" aria-level="2">One</div>'))
         self.check(sample('<p id="i" aria-errormessage="start i">One</p>'), "A11Y-019")

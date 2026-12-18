@@ -191,8 +191,8 @@ int execute(const Strings& args) {
                                                                           : "invalid")
                                    : "failed")
                            << '\n';
-                    if (opts.flags & EPUBLINT_ACCESSIBILITY)
-                        stream << "  Includes static accessibility checks. Human review is still needed.\n";
+                    if (result != 2 && (opts.flags & EPUBLINT_ACCESSIBILITY))
+                        stream << "  Accessibility checks requested. Human review is still needed.\n";
                     epublint_finding f{};
                     for (size_t j = 0; epublint_get(report.get(), j, &f); ++j) {
                         stream << "  " << f.severity << ' ' << f.code;
