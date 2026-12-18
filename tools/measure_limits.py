@@ -32,6 +32,7 @@ def samples():
     yield "record-limit", pack(changed(data, CHAPTER, "</body>", links * 500001 + "</body>")), "LINT-001"
     yield "forward-limit", pack(changed(data, CHAPTER, "<body>", "<body>" + links * 500001)), "LINT-001"
     text = "<p>" + "sample text " * 85 + "</p>\n"
+    yield "prose-4MiB", pack(changed(data, CHAPTER, "</body>", text * 4096 + "</body>")), None
     yield "prose-32MiB", pack(changed(data, CHAPTER, "</body>", text * 32768 + "</body>")), None
 
 

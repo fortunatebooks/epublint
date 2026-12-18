@@ -8,23 +8,26 @@ We ran both versions on the same Apple M1 with 8 GB of RAM. Each cell is the med
 
 | Generated input | 0.7 ms | 0.8 ms | 0.7 peak MiB | 0.8 peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Two-byte file | 1.74 | 1.84 | 1.91 | 1.91 |
-| Missing package | 1.69 | 1.86 | 2.11 | 2.12 |
-| Oversized container XML | 1.70 | 1.86 | 2.02 | 2.00 |
-| XML nesting limit | 1.88 | 2.12 | 2.50 | 2.50 |
-| 25,000 invalid paragraphs | 10.19 | 10.15 | 3.47 | 3.47 |
-| 500 IDs | 1.95 | 2.09 | 2.42 | 2.42 |
-| 50,000 IDs | 17.74 | 16.17 | 7.36 | 5.69 |
-| 200,000 IDs | 67.53 | 59.20 | 21.58 | 13.66 |
-| 100,000 links backward | 38.99 | 28.09 | 20.56 | 2.55 |
-| 100,000 links forward | 39.31 | 31.82 | 20.56 | 9.22 |
-| Record limit, backward links | 144.27 | 130.74 | 73.03 | 2.66 |
-| Record limit, forward links | 144.31 | 140.87 | 73.03 | 29.17 |
-| 32 MiB of prose | 83.83 | 83.46 | 2.73 | 2.73 |
+| Two-byte file | 1.75 | 1.86 | 1.91 | 1.91 |
+| Missing package | 1.71 | 1.85 | 2.11 | 2.12 |
+| Oversized container XML | 1.69 | 1.84 | 2.02 | 2.02 |
+| XML nesting limit | 1.91 | 2.10 | 2.50 | 2.50 |
+| 25,000 invalid paragraphs | 10.04 | 10.24 | 3.47 | 3.48 |
+| 500 IDs | 1.95 | 2.07 | 2.42 | 2.42 |
+| 50,000 IDs | 17.38 | 16.12 | 7.36 | 5.72 |
+| 200,000 IDs | 66.43 | 59.06 | 21.58 | 13.69 |
+| 100,000 links backward | 38.28 | 28.02 | 20.56 | 2.55 |
+| 100,000 links forward | 38.49 | 31.75 | 20.56 | 9.22 |
+| Record limit, backward links | 142.72 | 130.48 | 73.03 | 2.66 |
+| Record limit, forward links | 143.86 | 143.07 | 73.03 | 29.17 |
+| 4 MiB of prose | 11.11 | 12.18 | 6.42 | 2.59 |
+| 32 MiB of prose | 82.32 | 82.89 | 2.73 | 2.73 |
 
 The two link tests repeat the same target. In the first, all the links point back to an ID the reader has seen. In the second, that ID comes last. The record-limit examples use 500,001 links and are meant to stop early. The other records in the package count toward the same limit. A real book with lots of different long URLs can use more memory.
 
 On a small input the time to launch the validator is a large part of the total. We saw some slightly slower runs on the smallest cases. The clearest differences were in the chapters with many IDs or links.
+
+The 4 MiB chapter is a useful counterexample. This is plain, repetitive text with almost nothing to index. Streaming used 2.59 MiB of memory instead of 6.42 MiB and took about one millisecond longer. The 32 MiB chapter already used the streaming reader in 0.7.
 
 ## Where the memory goes
 
@@ -54,7 +57,7 @@ The [window tests](../tests/window.cpp) exercise the decoder directly, including
 
 ## Reproduce the tests
 
-Build the two tags in separate directories with the [same compiler options](results.md#reproduce-the-measurements). The measurement tool works on macOS and Linux. It creates the books in a temporary directory, checks each result before timing it and reports medians from seven fresh processes. It alternates which executable runs first using a fixed random seed. Leave off `--previous` to test just one build.
+Build the two tags in separate directories with the [same compiler options](results.md#reproduce-the-measurements). The measurement tool works on macOS and Linux. It creates the books in a temporary directory, checks each result before timing it and reports medians from seven fresh processes. It randomizes which executable runs first using a fixed seed. Leave off `--previous` to test just one build.
 
 ```sh
 ctest --test-dir build --output-on-failure
