@@ -14,6 +14,7 @@ import additional_samples
 import batch_benchmark
 import benchmark
 import check_modes
+import media_cases
 import recheck
 import compare
 
@@ -22,6 +23,17 @@ library = Path(sys.argv.pop(1)).resolve()
 
 
 class ToolingTest(unittest.TestCase):
+    def test_media_checksum_changes_only_two_header_bytes(self):
+        items = book()
+        # Put the largest member in the middle of the directory.
+        items[CHAPTER] = items[CHAPTER].replace("</body>", " " * 10000 + "</body>")
+        original = pack(items)
+        changed_bytes = media_cases.wrong_checksum(original)
+        self.assertEqual(len(original), len(changed_bytes))
+        self.assertEqual([a ^ b for a, b in zip(original, changed_bytes) if a != b], [1, 1])
+        with self.assertRaisesRegex(ValueError, "original fixture"):
+            media_cases.wrong_checksum(changed_bytes)
+
     def test_repeat_archives_count_once(self):
         with tempfile.TemporaryDirectory() as folder:
             a, b, c = [Path(folder) / f"{x}.epub" for x in "abc"]

@@ -8,26 +8,26 @@ We ran both versions on the same Apple M1 with 8 GB of RAM. Each cell is the med
 
 | Generated input | 0.7 ms | 0.8 ms | 0.7 peak MiB | 0.8 peak MiB |
 | --- | ---: | ---: | ---: | ---: |
-| Two-byte file | 1.72 | 1.87 | 1.91 | 1.89 |
-| Missing package | 1.70 | 1.84 | 2.11 | 2.12 |
-| Oversized container XML | 1.69 | 1.84 | 2.02 | 1.98 |
-| XML nesting limit | 1.89 | 2.10 | 2.50 | 2.50 |
-| 25,000 invalid paragraphs | 10.06 | 10.09 | 3.47 | 3.48 |
-| 500 IDs | 1.93 | 2.05 | 2.42 | 2.39 |
-| 50,000 IDs | 17.46 | 15.53 | 7.36 | 5.53 |
-| 200,000 IDs | 66.29 | 58.61 | 21.58 | 13.66 |
-| 100,000 links backward | 38.27 | 27.31 | 20.56 | 2.59 |
-| 100,000 links forward | 38.58 | 31.14 | 20.56 | 9.14 |
-| Record limit, backward links | 142.07 | 126.78 | 73.03 | 2.69 |
-| Record limit, forward links | 143.01 | 138.11 | 73.03 | 29.11 |
-| 4 MiB of prose | 11.06 | 11.14 | 6.42 | 2.61 |
-| 32 MiB of prose | 82.10 | 74.75 | 2.73 | 2.78 |
+| Two-byte file | 1.71 | 1.83 | 1.91 | 1.89 |
+| Missing package | 1.69 | 1.84 | 2.11 | 2.12 |
+| Oversized container XML | 1.68 | 1.84 | 2.02 | 1.98 |
+| XML nesting limit | 1.90 | 2.12 | 2.50 | 2.50 |
+| 25,000 invalid paragraphs | 10.00 | 10.08 | 3.47 | 3.48 |
+| 500 IDs | 1.92 | 2.07 | 2.42 | 2.42 |
+| 50,000 IDs | 17.43 | 15.54 | 7.36 | 5.58 |
+| 200,000 IDs | 66.56 | 58.82 | 21.58 | 13.70 |
+| 100,000 links backward | 38.47 | 27.20 | 20.56 | 2.61 |
+| 100,000 links forward | 38.83 | 31.28 | 20.56 | 9.16 |
+| Record limit, backward links | 142.05 | 126.43 | 73.03 | 2.69 |
+| Record limit, forward links | 142.23 | 138.76 | 73.03 | 29.11 |
+| 4 MiB of prose | 11.13 | 11.11 | 6.42 | 2.62 |
+| 32 MiB of prose | 82.10 | 74.89 | 2.73 | 2.80 |
 
 The two link tests repeat the same target. In the first, all the links point back to an ID the reader has seen. In the second, that ID comes last. The record-limit examples use 500,001 links and are meant to stop early. The other records in the package count toward the same limit. A real book with lots of different long URLs can use more memory.
 
 On a small input the time to launch the validator is a large part of the total. We saw some slightly slower runs on the smallest cases. The clearest differences were in the chapters with many IDs or links.
 
-The 4 MiB chapter has almost nothing to index. Peak memory fell from 6.42 to 2.61 MiB at a cost of 0.08 ms in this run. We were already streaming the 32 MiB chapter in 0.7. Here the new decoder saved 7.35 ms and used another 0.05 MiB.
+The 4 MiB chapter has almost nothing to index. It took 11.11 ms in 0.8 and 11.13 ms in 0.7. Peak memory fell from 6.42 MiB to 2.62 MiB. We were already streaming the 32 MiB chapter in 0.7. Here the new decoder saved 7.21 ms and used another 0.07 MiB.
 
 ## Where the memory goes
 
@@ -49,11 +49,40 @@ We [stream compressed XML over 1 MiB](validation.md#large-xml-documents). A chap
 
 ## A video compressed twice
 
-One [Readium test](results-0.7.md#a-second-set-of-publications) was slower than the others. We unpacked it, stored its MP4 without a second layer of compression and checked that every file inside still had the same bytes. Most of the extra time disappeared.
+One [Readium test](results-0.7.md#a-second-set-of-publications) was slower than the others. We unpacked it, stored its MP4 without a second layer of compression and checked that every file inside still had the same bytes. In a separate run of 15 shuffled trials on our M2, EPUBLint took a median of 13.43 ms on the original, 13.44 ms when we repacked it with Deflate and 5.34 ms when we stored the video uncompressed. The second layer of compression had saved about 135 KB on a 9.1 MB file.
 
 In a Deflate stream containing already-compressed media, many individual bytes can have Huffman codes exactly eight bits long. In that case we can look up four codes in parallel. We try this only when the stream saved about ten percent or less. The compression ratio is a hint. The decoder has to confirm that **each** code gives one literal byte and uses exactly eight bits before advancing. If any lookup fails that test, we let the usual decoder handle the same input.
 
 The [window tests](../tests/window.cpp) exercise the decoder directly, including a bad checksum, a short input, extra bytes and changes in code length. We still check the compressed length, the number of bytes produced and the CRC of the whole resource.
+
+On the [47 extra DAISY and Readium publications](results-0.7.md#a-second-set-of-publications), EPUBLint 0.8.0 finished faster and used less peak memory on **all 47**. Here are the results from three fresh processes per book and tool on the M2. Both validators agreed on 44 verdicts. For the Readium video that took longer in 0.7, both reported the same two issues.
+
+| Test | EPUBLint median ms | epubveri 0.58.0 median ms | EPUBLint median peak MiB | epubveri median peak MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 47 publications | 2.60 | 13.00 | 2.33 | 8.86 |
+| Readium video alone | 13.38 | 16.73 | 3.95 | 18.31 |
+
+## Where we took longer
+
+In the [732-input run](release-results.md), EPUBLint used less peak memory on every input and took less time on 710. Four of the other 22 were small rejected publications. The difference there was under 0.2 ms. The remaining 18 were W3C tests with large media files. Several of them share the same recording.
+
+We made a copy of each of the 18 tests. In each copy we flipped the same bit in both ZIP checksums for the largest file. The two headers still agreed, but the checksums no longer matched the bytes. Python's ZIP reader confirmed this on every copy.
+
+| Validator | Originals accepted | Copies rejected |
+| --- | ---: | ---: |
+| EPUBLint 0.8.0 | 18 / 18 | 18 / 18 |
+| EPUBCheck 5.4.0 | 18 / 18 | 0 / 18 |
+| epubveri 0.58.0 | 18 / 18 | 0 / 18 |
+
+EPUBLint reported `PKG-004` on each copy. Verifying the whole stream costs time. This experiment shows a difference in what the default checks catch. It doesn't tell us how much of the timing gap that difference explains. The 18 altered copies are outside the benchmark and the agreement tables.
+
+## Comparing the two readers
+
+We built a second copy of EPUBLint with `-DEPUBLINT_WINDOWED_INFLATE=OFF`. This uses the regular archive reader for both XML and media. We compared both builds on the 732 original public inputs and 47 extra publications. Each ran with all eight combinations of excerpts, accessibility and dependency reporting. All **6,232** pairs of JSON reports matched byte for byte.
+
+We repeated the [cross-platform check from 0.7](results-0.7.md#comparing-platforms-and-speed) with all 955 inputs. Windows and macOS agreed on all 7,640 reports, ignoring the line ending. The browser build produced the same JSON values on all 7,640 as well.
+
+One generated test puts two problems in the same chapter. The last part contains an unusually long link, and there is a stray byte after the compressed stream. The order matters. Both readers check the end of the stream before passing the last block to the XML parser. That test now reports the broken archive first.
 
 ## Reproduce the tests
 
@@ -65,3 +94,15 @@ python3 tools/measure_limits.py --epublint build/epublint --previous "$previous/
 ```
 
 For the public books, use the [original 732 inputs](release-results.md#reproduce-a-row) and the [47 extra publications](results-0.7.md#reproduce-a-comparison). The time measurements include process startup and JSON output. The memory figures are peak resident set size for each tool. They exclude the program that creates the books.
+
+To repeat the checksum experiment, use the `w3c.paths` list from the original build. The [generator](../tools/media_cases.py) keeps the originals intact and writes 18 copies to a new directory. Keep them local. The output list alternates each original with its copy, so even-numbered rows are the altered ones.
+
+```sh
+python3 tools/media_cases.py "$work/w3c.paths" "$work/checksums" > "$work/checksums.paths"
+java -Xmx384m -XX:ActiveProcessorCount=1 -XX:+UseSerialGC \
+  -Djava.awt.headless=true -Djavax.xml.accessExternalDTD= \
+  -Djavax.xml.accessExternalSchema= -cp "build/oracle:$JAR" Oracle \
+  < "$work/checksums.paths" > "$work/checksums.tsv"
+python3 tools/compare.py --epublint build/epublint --epubveri epubveri \
+  --paths "$work/checksums.paths" --oracle "$work/checksums.tsv" --differences
+```
