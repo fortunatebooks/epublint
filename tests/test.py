@@ -357,6 +357,17 @@ class CliTest(unittest.TestCase):
         d = changed(book(), OPF, "</metadata>", '<meta property="title-type" refines="title">main</meta></metadata>')
         self.assertEqual([i["ID"] for i in self.all_findings(d)], ["RSC-005"])
 
+    def test_empty_refinements(self):
+        for value in ("", "wrong", "#"):
+            meta = f'<meta property="title-type" refines="{value}">main</meta>'
+            data = changed(book(), OPF, "</metadata>", meta + "</metadata>")
+            self.assertEqual([m["ID"] for m in self.all_findings(data)], ["RSC-005"])
+        modified = changed(book(), OPF, 'property="dcterms:modified"', 'property="dcterms:modified" refines=""')
+        findings = self.all_findings(modified)
+        self.assertTrue(any("unrefined" in m["message"] for m in findings))
+        extra = '<meta property="media:duration" refines="#uid">1s</meta>'
+        self.check(changed(book(), OPF, "</metadata>", extra + "</metadata>"), "RSC-005")
+
     def test_overlay_durations(self):
         data = changed(book(), OPF, 'id="ch"', 'id="ch" media-overlay="mo"')
         data = changed(data, OPF, "</manifest>",
@@ -376,6 +387,9 @@ class CliTest(unittest.TestCase):
         for bad in (one * 2 + total, one + total * 2, one + total + one.replace("#mo", "#ch")):
             self.check(overlay(bad), "RSC-005")
 
+        empty = total.replace("<meta ", '<meta refines="" ')
+        self.assertTrue(any("individual and total" in m["message"] for m in self.all_findings(overlay(one + empty))))
+        self.assertEqual([m["ID"] for m in self.all_findings(overlay(one + total + empty))], ["RSC-005"])
         wrong_total = total.replace("60.2", "30")
         for target in ("#uid", "#ch", "#absent"):
             extra = one.replace("#mo", target)
@@ -422,6 +436,12 @@ class CliTest(unittest.TestCase):
             self.assertEqual([i["locations"][0]["line"] for i in errors], [3, 4, 5])
             self.assertTrue(all("start" in i["message"] for i in errors))
 
+            data = changed(book(v3), OPF, "</metadata>",
+                           '<dc:subject id="uid">A</dc:subject>\n<dc:subject id="uid">B</dc:subject></metadata>')
+            errors = [i for i in self.all_findings(data) if i["ID"] == "RSC-005"]
+            self.assertEqual([i["locations"][0]["line"] for i in errors], [3, 5, 6])
+            self.assertTrue(all("uid" in i["message"] for i in errors))
+
     def test_order_is_per_element(self):
         links = ''.join(f'<li><a href="text/chapter.xhtml#{key}">{key}</a></li>'
                         for key in ("also", "start", "end"))
@@ -437,6 +457,25 @@ class CliTest(unittest.TestCase):
         for name in ("signatures", "encryption"):
             invalid = {**book(), f"META-INF/{name}.xml": book()[CONTROL]}
             self.assertEqual([m["ID"] for m in self.all_findings(invalid)], ["RSC-005"])
+
+    def test_ignore_unrelated_container_tree(self):
+        data = book()
+        data[CONTROL] = data[CONTROL].replace("<container ", "<other ").replace("</container>", "</other>")
+        data[OPF] = "not a package"
+        self.assertEqual([m["ID"] for m in self.all_findings(data)], ["RSC-005"])
+
+    def test_shared_metadata_must_be_readable(self):
+        other = "EPUB/other.opf"
+        root = f'<rootfile full-path="{other}" media-type="application/oebps-package+xml"/>'
+        data = changed(book(), CONTROL, "</rootfiles>", root + "</rootfiles>")
+        data = changed(data, OPF, "</metadata>", "<dc:type>edupub</dc:type>"
+                       '<meta property="schema:accessibilityFeature">readingOrder</meta></metadata>')
+        data[other] = data[OPF]
+        for shared in ('<!DOCTYPE metadata [<!ENTITY x SYSTEM "urn:blocked">]><metadata/>', '<other/>'):
+            data["META-INF/metadata.xml"] = shared
+            found = self.all_findings(data)
+            self.assertFalse(any("missing the EDUPUB type" in m["message"] for m in found))
+            self.assertEqual(sum(m["locations"][0]["path"] == "META-INF/metadata.xml" for m in found), 1)
 
     def test_dictionary_scope(self):
         def dictionary(entries):
@@ -454,6 +493,13 @@ class CliTest(unittest.TestCase):
                       "<article>" + term + short.replace('hidden=""', "") + "</article>"):
             self.check(dictionary(entry), "RSC-005")
 
+        for position in ("<section", "</body>"):
+            data = dictionary("<article>" + term + "</article>")
+            misplaced = '<aside epub:type="condensed-entry"><p>Note</p></aside>'
+            data = changed(data, CHAPTER, position, misplaced + position)
+            errors = self.all_findings(data)
+            self.assertEqual([m["ID"] for m in errors], ["RSC-005", "RSC-005"])
+
     def test_region_navigation(self):
         data = changed(book(), OPF, "</manifest>", '<item id="regions" href="regions.xhtml" '
                        'media-type="application/xhtml+xml" properties="data-nav"/></manifest>')
@@ -466,6 +512,11 @@ class CliTest(unittest.TestCase):
             nav = '<nav epub:type="region-based"><ol><li>' + content + '</li></ol></nav>'
             return {**data, 'EPUB/regions.xhtml': page(nav)}
 
+        for attr in ("", ' epub:type=""', ' epub:type="  "'):
+            d = changed(regions(link), "EPUB/regions.xhtml", ' epub:type="region-based"', attr)
+            errors = self.all_findings(d)
+            self.assertEqual([m["ID"] for m in errors], ["RSC-005"])
+            self.assertEqual(errors[0]["locations"][0]["line"], 3)
         for valid in (link, link + follow, '<span>' + link * 2 + '</span>'):
             self.check(regions(valid))
         for invalid in ("", follow, link * 2, link + follow * 2, '<span>' + link + '</span>',
@@ -684,6 +735,9 @@ class CliTest(unittest.TestCase):
                   '<link href="text/chapter.xhtml#start"/></collection>')
         preview = changed(book(), OPF, '</package>', markup + '</package>')
         self.check(preview)
+        for broken in ('<!DOCTYPE html [<!ENTITY x SYSTEM "urn:blocked">]><html/>', '<other/>'):
+            errors = self.all_findings({**preview, CHAPTER: broken})
+            self.assertNotIn("RSC-012", {m["ID"] for m in errors})
         self.check(changed(preview, OPF, '#start', '#missing'), "RSC-012")
 
     def test_error_samples_over_multiple_documents(self):

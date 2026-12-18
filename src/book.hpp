@@ -64,7 +64,7 @@ struct Summary : Log {
     u32 features = 0, toc = 0, page_lists = 0, landmarks = 0, viewports = 0;
     bool page_break = false, dictionary = false, viewbox = false, parsed = true, v3 = true;
     bool index = false, index_entries = false, microdata = false, rdfa = false;
-    bool untyped_nav = false, region = false;
+    bool region = false;
     Budget cost;
 
     void save(std::string& slot, View text) {

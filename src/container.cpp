@@ -25,6 +25,9 @@ struct Control final : Visitor {
             }
             return;
         }
+        // Never take package paths or encryption instructions from the wrong root.
+        // Expat still checks the rest of the document for well-formedness.
+        if (wrong_root) return;
         if (root == "container") {
             if (depth == 2) {
                 rootfiles = name.is(ns_container, "rootfiles");
@@ -90,9 +93,6 @@ struct Control final : Visitor {
             }
             return;
         }
-        // Never interpret children of an unrelated XML vocabulary as encryption
-        // or signature instructions. Expat still checks well-formedness.
-        if (wrong_root) return;
         if (auto id = a.get("Id"); !id.empty()) {
             auto [found, added] = ids.emplace(id, pos());
             if (!added) {
@@ -128,7 +128,7 @@ struct Control final : Visitor {
     }
 
     void finish() override {
-        if (root == "container" && ocf.roots.empty())
+        if (!wrong_root && root == "container" && ocf.roots.empty())
             err("RSC-003", "No EPUB package is declared in container.xml.");
     }
 };
@@ -136,6 +136,7 @@ struct Control final : Visitor {
 struct SharedMetadata final : Visitor {
     Container& ocf;
     bool mapping, version = false, resource_map = false, identified = false, modified = false;
+    bool wrong_root = false;
     std::string uid;
     static constexpr View type_name = "edupub";
     size_t matched = 0;
@@ -145,8 +146,14 @@ struct SharedMetadata final : Visitor {
         : Visitor(c, map ? xhtml : "application/xml"sv, true), ocf(shared), mapping(map) {}
 
     void open(QName n, Attrs a) override {
+        if (depth == 1) {
+            wrong_root =
+                mapping ? !n.is(ns_html, "html") : !n.is("http://www.idpf.org/2013/metadata", "metadata");
+            if (wrong_root)
+                syntax(mapping ? "Rendition mappings must be XHTML." : "Invalid shared metadata root.");
+        }
+        if (wrong_root) return;
         if (mapping) {
-            if (depth == 1 && !n.is(ns_html, "html")) syntax("Rendition mappings must be XHTML.");
             if (n.is(ns_html, "meta") && a.get("name") == "epub.multiple.renditions.version")
                 version = a.get("content") == "1.0";
             if (n.is(ns_html, "nav")) {
@@ -155,11 +162,7 @@ struct SharedMetadata final : Visitor {
             }
             return;
         }
-        if (depth == 1) {
-            if (!n.is("http://www.idpf.org/2013/metadata", "metadata"))
-                syntax("Invalid shared metadata root.");
-            uid = required(a, "unique-identifier");
-        }
+        if (depth == 1) uid = required(a, "unique-identifier");
         in_type = n.is(ns_dc, "type");
         matched = 0;
         if (n.is(ns_dc, "identifier") && a.get("id") == uid) identified = true;
@@ -186,6 +189,7 @@ struct SharedMetadata final : Visitor {
     }
 
     void finish() override {
+        if (wrong_root) return;
         if (mapping && (!version || !resource_map))
             syntax("Expected rendition version 1.0 and a resource-map nav.");
         if (!mapping && (!identified || !modified))
@@ -211,8 +215,7 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
         auto metadata = [&](View path, bool map) {
             if (auto e = archive.find(path)) {
                 SharedMetadata doc({log, path}, ocf, map);
-                xml.parse(archive, *e, doc);
-                if (!map) ocf.metadata = true;
+                if (xml.parse(archive, *e, doc) && !map && !doc.wrong_root) ocf.metadata = true;
             } else if (map)
                 Context{log, path}.err("RSC-007", "Missing mapping document.");
         };

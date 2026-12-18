@@ -301,7 +301,9 @@ struct Publication {
 
     void run() {
         ocf = read_container(zip, xml, report);
-        if (ocf.metadata) seen.emplace(zip.find("META-INF/metadata.xml"));
+        // Shared metadata was consumed even when the XML parser stopped early.
+        if (ocf.roots.size() > 1)
+            if (auto* entry = zip.find("META-INF/metadata.xml")) seen.insert(entry);
         if (!ocf.mapping.empty()) {
             seen.emplace(zip.find(ocf.mapping));
             report.link(container_path, ocf.mapping);
@@ -412,8 +414,6 @@ void Publication::graph(Package& book) {
         rdfa |= doc.rdfa;
         if (doc.region && !(item.properties & DataNav))
             c.err("HTM-052", "Region navigation must be in a data navigation document.");
-        if ((item.properties & DataNav) && doc.untyped_nav)
-            c.err("RSC-005", "A data navigation section needs an epub:type.");
         if (item.properties & Index && !doc.index) {
             pkg.err("OPF-015", "No index in the declared index document.", item.pos);
             c.err("RSC-005", "Expected index semantics.");
@@ -612,7 +612,7 @@ void Publication::graph(Package& book) {
         for (const auto& link : collection.links) {
             if (link.local) report.link(book.path, link.path);
             auto dest = book.find(link.path);
-            if (!dest || !dest->doc) continue;
+            if (!dest || !dest->doc || !dest->doc->parsed) continue;
             if (!link.fragment.empty() && xml_type(dest->type) && !link.fragment.starts_with("epubcfi(") &&
                 !dest->doc->ids.contains(link.fragment))
                 pkg.err("RSC-012", "Unknown collection fragment " + quote(link.fragment) + ".", link.pos);

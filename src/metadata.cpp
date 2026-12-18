@@ -86,7 +86,7 @@ bool accessibility_term(View term) {
                   "a11y:contactEmail", "a11y:exemption");
 }
 
-void Metadata::property(Context c, View name, View refinement, View value, Pos at) {
+void Metadata::property(Context c, View name, std::optional<View> refinement, View value, Pos at) {
     if (name == "schema:accessibilityFeature") accessibility |= value != "none" && !value.empty();
     if (name == "rendition:spread" && value == "portrait")
         c.warn("OPF-086", "The portrait-only spread setting is deprecated.", at);
@@ -97,8 +97,7 @@ void Metadata::property(Context c, View name, View refinement, View value, Pos a
         if (name != property_name) continue;
         if (singles & (1u << i)) c.err("RSC-005", "Repeated publication property " + quote(name) + ".", at);
         singles |= 1u << i;
-        if (!refinement.empty())
-            c.err("RSC-005", quote(name) + " applies to the publication as a whole.", at);
+        if (refinement) c.err("RSC-005", quote(name) + " applies to the publication as a whole.", at);
         if (!allowed.empty() && !has(allowed, value))
             c.err("RSC-005", "Invalid " + quote(name) + " value.", at);
         return;
@@ -107,9 +106,9 @@ void Metadata::property(Context c, View name, View refinement, View value, Pos a
         const auto& r = refinements[i];
         if (name != r.name) continue;
         // PackageReader already reported a malformed refines attribute.
-        if (refinement.starts_with('#') && refinement.size() > 1)
-            pending.push_back({std::string(refinement.substr(1)), at, i});
-        else if (refinement.empty() && !r.targets.empty() && name != "belongs-to-collection")
+        if (refinement && refinement->starts_with('#') && refinement->size() > 1)
+            pending.push_back({std::string(refinement->substr(1)), at, i});
+        else if (!refinement && !r.targets.empty() && name != "belongs-to-collection")
             c.err("RSC-005", "The " + quote(name) + " property requires a refines target.", at);
         return;
     }

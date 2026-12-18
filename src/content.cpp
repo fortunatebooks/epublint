@@ -382,7 +382,6 @@ struct DocumentReader final : Visitor {
     void navigation_structure(Frame& parent, Frame& f, Attrs a) {
         if (f.tag == Nav) {
             auto types = a.get("type", ns_epub);
-            if (types.empty()) doc.untyped_nav = true;
             if (has(types, "region-based")) {
                 f.links = Role::region;
                 doc.region = true;
@@ -395,7 +394,7 @@ struct DocumentReader final : Visitor {
             } else if (has(types, "landmarks")) {
                 ++doc.landmarks;
                 f.links = Role::landmark;
-            } else if (navigation && types.empty())
+            } else if ((navigation || data_navigation) && !types.data())
                 syntax("Navigation sections need an epub:type.");
         }
         if (f.links == Role::region) return;

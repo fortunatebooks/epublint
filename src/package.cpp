@@ -32,7 +32,8 @@ constexpr std::pair<View, u32> properties[] = {
 struct PackageReader final : Visitor {
     Package& book;
     Budget& budget;
-    Set ids, prefixes;
+    Map<Pos> ids;
+    Set prefixes;
 
     struct Duration {
         double seconds;
@@ -48,7 +49,8 @@ struct PackageReader final : Visitor {
     Metadata facts;
     std::vector<std::pair<std::string, Pos>> fallback_styles;
     std::vector<std::pair<std::string, Pos>> refined;
-    std::string unique, element, value, id, property, refines, scheme, section, page_map;
+    std::string unique, element, value, id, property, scheme, section, page_map;
+    std::optional<std::string> refines;
     Pos at;
     unsigned titles = 0, languages = 0, identifiers = 0, modified = 0, nav = 0, covers = 0, phase = 0;
     unsigned metadata = 0, manifest = 0, spine = 0, dates = 0, children = 0, data_nav = 0;
@@ -191,7 +193,7 @@ struct PackageReader final : Visitor {
         id = trim(a.get("id"));
         value.clear();
         property.clear();
-        refines.clear();
+        refines.reset();
         scheme.clear();
         if (n.uri == ns_dc) {
             element = n.local;
@@ -238,13 +240,13 @@ struct PackageReader final : Visitor {
             check_prefix(property);
             if (property.find(' ') != View::npos)
                 err("OPF-025", "A meta element must describe one property.", at);
-            refines = a.get("refines");
-            if (a.contains("refines")) {
-                if (refines.size() < 2 || refines[0] != '#')
+            if (auto ref = a.get("refines"); ref.data()) {
+                refines.emplace(ref);
+                if (ref.size() < 2 || ref.front() != '#')
                     syntax("refines must point to a package ID.");
                 else {
-                    refined.emplace_back(refines.substr(1), at);
-                    if (!id.empty()) refinements.emplace(id, refines.substr(1));
+                    refined.emplace_back(refines->substr(1), at);
+                    if (!id.empty()) refinements.emplace(id, refines->substr(1));
                 }
             }
         } else {
@@ -288,10 +290,10 @@ struct PackageReader final : Visitor {
             book.source = s;
         else if (element == "meta") {
             if (property.empty()) return;
-            if (log.accessibility && refines.empty()) access.observe(property, s);
+            if (log.accessibility && !refines) access.observe(property, s);
             facts.property(*this, property, refines, s, at);
             if (property == "dcterms:modified") {
-                if (refines.empty()) ++modified;
+                if (!refines) ++modified;
                 if (!date_time(s, true))
                     err("RSC-005", "Use UTC YYYY-MM-DDThh:mm:ssZ for dcterms:modified.", at);
             } else if (property == "rendition:layout") {
@@ -305,7 +307,7 @@ struct PackageReader final : Visitor {
                     err("RSC-005", "Invalid media overlay duration.", at);
                     durations_valid = false;
                 }
-                if (refines.empty()) {
+                if (!refines) {
                     if (duration) {
                         syntax("Provide only one total duration.");
                         durations_valid = false;
@@ -313,13 +315,12 @@ struct PackageReader final : Visitor {
                     duration = true;
                     total_seconds = seconds.value_or(0);
                     total_at = at;
-                } else if (refines.starts_with('#') && refines.size() > 1) {
-                    if (!durations.emplace(refines.substr(1), Duration{seconds.value_or(0), at}).second) {
+                } else if (refines->starts_with('#') && refines->size() > 1) {
+                    if (!durations.emplace(refines->substr(1), Duration{seconds.value_or(0), at}).second) {
                         err("RSC-005", "Provide only one duration for this media overlay.", at);
                         durations_valid = false;
                     }
-                } else
-                    durations_valid = false;
+                }
             } else if (property == "media:active-class")
                 book.active_class = s;
             else if (property == "media:playback-active-class")
@@ -514,7 +515,14 @@ struct PackageReader final : Visitor {
         unexpected_text = false;
         if (auto key = trim(a.get("id")); key.data()) {
             if (!ncname(key)) syntax("An OPF id must be an XML name without a colon.");
-            if (!ids.emplace(key).second) syntax("Duplicate package ID " + quote(key) + ".");
+            auto [first, added] = ids.emplace(key, pos());
+            if (!added) {
+                if (first->second.line) {
+                    err("RSC-005", "Package ID " + quote(key) + " is used more than once.", first->second);
+                    first->second = {};
+                }
+                syntax("Duplicate package ID " + quote(key) + ".");
+            }
             budget.charge(key.size());
         }
         if (depth == 1) {
