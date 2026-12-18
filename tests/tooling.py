@@ -93,6 +93,10 @@ class ToolingTest(unittest.TestCase):
             self.assertEqual(path.read_bytes(), b"unrelated file")
             self.assertEqual(subprocess.run([*options, "--clear"], capture_output=True).returncode, 2)
             self.assertTrue(path.exists())
+            path.write_bytes(recheck.MARKER + b"broken")
+            path.chmod(0o600)
+            subprocess.run([*options, "--clear"], check=True)
+            self.assertFalse(path.exists())
 
     def test_batch_and_library(self):
         with tempfile.TemporaryDirectory() as temp:

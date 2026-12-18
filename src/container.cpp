@@ -120,7 +120,10 @@ struct Control final : Visitor {
 struct SharedMetadata final : Visitor {
     Container& ocf;
     bool mapping, version = false, resource_map = false, identified = false, modified = false;
-    std::string uid, value;
+    std::string uid;
+    static constexpr View type_name = "edupub";
+    size_t matched = 0;
+    bool in_type = false;
 
     SharedMetadata(Context c, Container& shared, bool map)
         : Visitor(c, map ? xhtml : "application/xml"sv, true), ocf(shared), mapping(map) {}
@@ -141,17 +144,29 @@ struct SharedMetadata final : Visitor {
                 syntax("Invalid shared metadata root.");
             uid = required(a, "unique-identifier");
         }
-        value.clear();
+        in_type = n.is(ns_dc, "type");
+        matched = 0;
         if (n.is(ns_dc, "identifier") && a.get("id") == uid) identified = true;
         if (n.local == "meta" && a.get("property") == "dcterms:modified") modified = true;
     }
 
     void text(View s) override {
-        if (!mapping && value.size() < 128) value.append(s.substr(0, 128));
+        // Expat may split a value anywhere, including in leading whitespace.
+        // Only the trimmed value "edupub" is relevant here.
+        if (!in_type) return;
+        for (auto ch : s) {
+            if (space(ch) && (matched == 0 || matched == type_name.size())) continue;
+            if (matched == type_name.size() || type_name[matched] != ch) {
+                in_type = false;
+                return;
+            }
+            ++matched;
+        }
     }
 
     void close(QName n) override {
-        if (n.is(ns_dc, "type") && trim(value) == "edupub") ocf.edupub = true;
+        if (in_type && n.is(ns_dc, "type") && matched == type_name.size()) ocf.edupub = true;
+        in_type = false;
     }
 
     void finish() override {

@@ -40,6 +40,7 @@ struct PackageReader final : Visitor {
     Pos at;
     unsigned titles = 0, languages = 0, identifiers = 0, modified = 0, nav = 0, covers = 0, phase = 0;
     unsigned metadata = 0, manifest = 0, spine = 0, dates = 0, children = 0, data_nav = 0;
+    bool unexpected_text = false;
     bool duration = false, unknown_version = false, has_ncx = false, roll = false;
 
     PackageReader(Context c, Package& pkg, Budget& b) : Visitor(c, opf, true), book(pkg), budget(b) {}
@@ -482,6 +483,7 @@ struct PackageReader final : Visitor {
     }
 
     void open(QName n, Attrs a) override {
+        unexpected_text = false;
         if (auto key = trim(a.get("id")); key.data()) {
             if (!ncname(key)) syntax("An OPF id must be an XML name without a colon.");
             if (!ids.emplace(key).second) syntax("Duplicate package ID " + quote(key) + ".");
@@ -509,7 +511,8 @@ struct PackageReader final : Visitor {
                     if (collection.role == "preview" && target.fragment.starts_with("epubcfi("))
                         err("OPF-076", "Preview links cannot use EPUB CFI fragments.", pos());
                     budget.charge(target.path.size() + target.fragment.size());
-                    collection.links.push_back({std::move(target.path), std::move(target.fragment), pos()});
+                    collection.links.push_back(
+                        {std::move(target.path), std::move(target.fragment), pos(), target.local()});
                 } else if (n.is(ns_opf, "collection")) {
                     auto sub = required(a, "role");
                     if (sub == "manifest") collection.manifest = true;
@@ -546,11 +549,26 @@ struct PackageReader final : Visitor {
         if (depth == 3 && section == "metadata") {
             if (value.size() + s.size() > MiB) limit("Metadata value exceeds 1 MiB.");
             value += s;
-        } else if (!trim(s).empty() && depth <= 3 && one_of(section, "manifest", "spine", "guide"))
-            syntax("Unexpected text in the package structure.");
+        } else if (!unexpected_text && depth <= 3 && one_of(section, "manifest", "spine", "guide") &&
+                   !trim(s).empty()) {
+            // One diagnostic per run of text, independent of the reader's chunks.
+            unexpected_text = true;
+            auto at_text = pos();
+            for (auto ch : s) {
+                if (!space(ch)) break;
+                if (ch == '\n') {
+                    ++at_text.line;
+                    at_text.column = 1;
+                } else {
+                    ++at_text.column;
+                }
+            }
+            err("RSC-005", "Unexpected text in the package structure.", at_text);
+        }
     }
 
     void close(QName) override {
+        unexpected_text = false;
         if (depth == 3 && section == "metadata" && !element.empty()) {
             metadata_value();
             element.clear();
@@ -739,7 +757,9 @@ void PackageReader::finish() {
 bool read_package(Archive& zip, Xml& xml, Log& log, Budget& budget, const Entry& e, Package& pkg) {
     if (e.size > 8 * MiB) limit("Package document exceeds 8 MiB.");
     pkg.path = e.path;
-    PackageReader visitor({log, e.path}, pkg, budget);
+    // Use the same spelling as the rootfile and resolved local references.
+    normalize_path(pkg.path);
+    PackageReader visitor({log, pkg.path}, pkg, budget);
     return xml.parse(zip, e, visitor) && !visitor.unknown_version;
 }
 } // namespace lint

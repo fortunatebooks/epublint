@@ -383,6 +383,10 @@ const Entry* Archive::find(View path) const {
     return it == index_.end() ? nullptr : &entries_[it->second];
 }
 
+View Archive::loose_header(const Entry& e) {
+    return file_.resources()->read(size_t(e.local), header_, 64);
+}
+
 View Archive::packed(const Entry& e) {
     if (auto files = file_.resources()) return files->read(size_t(e.local), compressed_);
     return file_.read(e.start, e.packed, compressed_);

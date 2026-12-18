@@ -113,6 +113,7 @@ struct PackageLink {
 struct CollectionLink {
     std::string path, fragment;
     Pos pos;
+    bool local;
 };
 
 struct Collection {

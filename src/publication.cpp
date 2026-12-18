@@ -104,7 +104,9 @@ struct Publication {
     Xml xml;
     Budget budget;
     Container ocf;
-    Set seen;
+    // Entry addresses are stable after indexing. A ZIP member may spell its
+    // name differently from the normalized reference that led us to it.
+    std::unordered_set<const Entry*> seen;
     Cache* previous;
     Cache next;
     size_t work = 0, suggestion_budget = 65536;
@@ -129,6 +131,9 @@ struct Publication {
             if (!combined.empty()) check_css(doc, item.path, combined);
         } else if (xml_type(item.type)) {
             read_content(zip, xml, item, v3, doc, packed);
+        } else if (zip.unpacked()) {
+            if (!ocf.obfuscated.contains(item.path))
+                check_binary(c, item.type, zip.loose_header(entry), entry.size);
         } else if (!prefix.empty()) {
             check_binary(c, item.type, prefix, entry.size);
         } else {
@@ -148,7 +153,8 @@ struct Publication {
         bool nav = (item.properties & Nav) != 0;
         // Byte identity is stronger than a ZIP CRC or modification time. The
         // cache contains only local facts. Package and graph rules run afresh.
-        bool eligible = previous && e.packed <= 512 * KiB && !ocf.obfuscated.contains(item.path);
+        bool eligible = previous && e.packed <= 512 * KiB && !ocf.obfuscated.contains(item.path) &&
+                        (!zip.unpacked() || item.type == css || xml_type(item.type));
         std::optional<View> packed;
         if (eligible) {
             packed = zip.packed(e);
@@ -225,19 +231,19 @@ struct Publication {
             if (item.path == book.path || item.path.starts_with("META-INF/") || item.path == "mimetype")
                 continue;
             if (book.find(item.path) != &item) continue;
-            seen.emplace(item.path);
+            seen.emplace(item.entry);
             if ((work += item.entry->size) > 2048ULL * MiB)
                 limit("Renditions exceed the processing budget.");
             if (ocf.obfuscated.contains(item.path) &&
                 !one_of(item.type, "font/ttf", "font/otf", "font/woff", "font/woff2", "font/collection",
                         "application/font-sfnt", "application/font-woff", "application/vnd.ms-opentype")) {
                 pkg.err("PKG-026", "Obfuscation requires a core font media type.", item.pos);
-                zip.consume(*item.entry, [](View) {});
+                if (!zip.unpacked()) zip.consume(*item.entry, [](View) {});
                 continue;
             }
             if (ocf.encrypted.contains(item.path)) {
                 pkg.warn("RSC-004", "Encrypted resource could not be examined.", item.pos);
-                zip.consume(*item.entry, [](View) {});
+                if (!zip.unpacked()) zip.consume(*item.entry, [](View) {});
                 continue;
             }
             View prefix;
@@ -293,8 +299,11 @@ struct Publication {
 
     void run() {
         ocf = read_container(zip, xml, report);
-        if (ocf.metadata) seen.emplace("META-INF/metadata.xml");
-        if (!ocf.mapping.empty()) seen.emplace(ocf.mapping);
+        if (ocf.metadata) seen.emplace(zip.find("META-INF/metadata.xml"));
+        if (!ocf.mapping.empty()) {
+            seen.emplace(zip.find(ocf.mapping));
+            report.link(container_path, ocf.mapping);
+        }
         bool any = false;
         for (const auto& root : ocf.roots) {
             report.link(container_path, root);
@@ -303,7 +312,7 @@ struct Publication {
                 Context{report, root}.fatal("OPF-002", "Missing package document.");
                 continue;
             }
-            seen.insert(root);
+            seen.insert(entry);
             Package book;
             if (!read_package(zip, xml, report, budget, *entry, book)) continue;
             if (!any && ocf.roots.size() > 1) {
@@ -323,12 +332,13 @@ struct Publication {
             any = true;
             process(book);
         }
-        for (const auto& e : zip.entries()) {
-            if (seen.contains(e.path) || one_of(e.path, "mimetype", container_path,
+        if (!zip.unpacked())
+            for (const auto& e : zip.entries()) {
+                if (seen.contains(&e) || one_of(e.path, "mimetype", container_path,
                                                 "META-INF/encryption.xml", "META-INF/signatures.xml"))
-                continue;
-            zip.consume(e, [](View) {});
-        }
+                    continue;
+                zip.consume(e, [](View) {});
+            }
         if (report.excerpts) add_excerpts(zip, report, ocf);
         if (previous) *previous = std::move(next);
     }
@@ -439,6 +449,7 @@ void Publication::graph(Package& book) {
                 continue;
             }
             const auto role = r.role;
+            if (report.dependencies && target.local()) report.link(item.path, target.path);
             if (role == Role::metadata) continue;
             bool link = hyperlink(role);
             if (target.scheme == Scheme::data) {
@@ -449,7 +460,6 @@ void Publication::graph(Package& book) {
                     c.err("RSC-032", "Missing fallback for data URL.", r.pos);
                 continue;
             }
-            if (report.dependencies && target.local()) report.link(item.path, target.path);
             if (target.path == book.path && target.fragment.starts_with("epubcfi(")) continue;
             auto dest = book.find(target.path);
             if (!target.local()) {
@@ -586,6 +596,7 @@ void Publication::graph(Package& book) {
     for (const auto& collection : book.collections) {
         bool has_dictionary = false;
         for (const auto& link : collection.links) {
+            if (link.local) report.link(book.path, link.path);
             auto dest = book.find(link.path);
             if (!dest || !dest->doc) continue;
             if (!link.fragment.empty() && xml_type(dest->type) && !link.fragment.starts_with("epubcfi(") &&

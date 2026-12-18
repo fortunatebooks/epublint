@@ -30,13 +30,18 @@ epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
             result->failure = true;
             result->add(lint::Severity::fatal, "LINT-002", {}, {},
                         "Cannot read the publication directory.");
+            if (result->dependencies) result->dependencies->truncated = true;
             if (session) session->cache = {};
         } catch (const lint::Stop& e) {
             result->failure = lint::View(e.code) == "LINT-002";
             result->add(e.severity, e.code, e.path, {}, e.reason);
+            if (result->dependencies) result->dependencies->truncated = true;
             if (session) session->cache = {};
         }
-        if (result->dependencies) result->dependencies->finish();
+        if (result->dependencies) {
+            if (result->totals[size_t(lint::Severity::fatal)]) result->dependencies->truncated = true;
+            result->dependencies->finish();
+        }
         return result.release();
     } catch (...) {
         if (session) session->cache.resources.clear();

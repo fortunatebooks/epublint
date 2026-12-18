@@ -26,7 +26,7 @@ def cache_file(folder):
     return folder / NAME
 
 
-def load(path):
+def load(path, *, clearing=False):
     try:
         info = path.lstat()
     except FileNotFoundError:
@@ -38,6 +38,8 @@ def load(path):
     limit = len(MARKER) + 32 * (MAX_ENTRIES + 1)
     with path.open("rb") as stream:
         stored = stream.read(limit + 1)
+    if clearing and stored.startswith(MARKER):
+        return []  # A recognizable but damaged cache can still be removed.
     body, checksum = stored[:-32], stored[-32:]
     if (not body.startswith(MARKER) or len(stored) > limit or (len(body) - len(MARKER)) % 32
             or hashlib.sha256(body).digest() != checksum):
@@ -127,7 +129,7 @@ def main():
     args = parser.parse_args()
     try:
         path = cache_file(args.cache_dir)
-        entries = load(path)
+        entries = load(path, clearing=args.clear)
         if args.clear:
             if args.books or args.library:
                 parser.error("Pass only --clear and --cache-dir")

@@ -141,9 +141,14 @@ int parse(const Strings& args, Options& o) {
 // Creating a report in a draft would add a publication resource. Compare
 // actual parent directories too, so aliases and case variations don't hide it.
 bool outside_folder(const fs::path& root, const fs::path& output) {
-    auto dir = fs::canonical(fs::absolute(output).parent_path());
+    std::error_code ec;
+    auto dir = fs::canonical(fs::absolute(output).parent_path(), ec);
+    if (ec) return false;
+    auto status = fs::status(root, ec);
+    if (status.type() == fs::file_type::not_found) return true; // report the missing input via LINT-002
+    if (ec) return false;
     for (;;) {
-        if (fs::equivalent(dir, root)) return false;
+        if (fs::equivalent(dir, root, ec) || ec) return false;
         auto parent = dir.parent_path();
         if (dir == parent) return true;
         dir = std::move(parent);
@@ -160,13 +165,17 @@ int execute(const Strings& args) {
     else if (!opts.json.empty()) {
         auto output = utf8_path(opts.json);
         if (opts.directory) {
-            auto status = fs::symlink_status(output);
-            if (fs::exists(status) && (!fs::is_regular_file(status) || fs::hard_link_count(output) != 1))
+            std::error_code ec;
+            auto status = fs::symlink_status(output, ec);
+            if (ec && status.type() != fs::file_type::not_found)
+                return error("Cannot inspect the JSON report destination.");
+            if (fs::exists(status) &&
+                (!fs::is_regular_file(status) || fs::hard_link_count(output, ec) != 1))
                 return error("Use a separate regular file for the report.");
         }
         for (const auto& input : opts.files) {
             if (opts.directory && !outside_folder(utf8_path(input), output))
-                return error("Save the JSON report outside the publication folder.");
+                return error("Use an accessible report destination outside the publication folder.");
             std::error_code ec;
             if (fs::equivalent(utf8_path(input), output, ec) ||
                 fs::absolute(utf8_path(input)).lexically_normal() ==

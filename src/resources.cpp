@@ -37,13 +37,33 @@ fs::path native(View name) {
 }
 
 #ifdef _WIN32
+// Use extended paths for long draft names. Resolve relative components and
+// normalize slashes before adding the prefix (Win32 skips both afterwards).
+fs::path windows_root(const fs::path& path) {
+    auto absolute = fs::absolute(path).lexically_normal().make_preferred();
+    const auto& name = absolute.native();
+    if (name.starts_with(L"\\\\?\\") || name.starts_with(L"\\\\.\\")) return absolute;
+    if (name.starts_with(L"\\\\")) return fs::path(L"\\\\?\\UNC\\" + name.substr(2));
+    return fs::path(L"\\\\?\\" + name);
+}
+
+constexpr bool cloud_file(DWORD tag) {
+    // Cloud Files uses the same tag with a four-bit variant. Never follow
+    // the name-surrogate tags used for symlinks and junctions.
+    return (tag & ~DWORD(0x0000f000)) == IO_REPARSE_TAG_CLOUD;
+}
+
+static_assert(cloud_file(IO_REPARSE_TAG_CLOUD) && cloud_file(IO_REPARSE_TAG_CLOUD_1));
+static_assert(!cloud_file(IO_REPARSE_TAG_SYMLINK) && !cloud_file(IO_REPARSE_TAG_MOUNT_POINT));
+
 struct Handle {
     HANDLE value;
 
     explicit Handle(const fs::path& name, bool directory)
         : value(CreateFileW(name.c_str(), directory ? FILE_READ_ATTRIBUTES : GENERIC_READ,
-                            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                            FILE_FLAG_OPEN_REPARSE_POINT | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0),
+                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                            FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_OPEN_NO_RECALL |
+                                (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0),
                             nullptr)) {
         if (value == INVALID_HANDLE_VALUE) input_error("Could not open a publication resource.");
     }
@@ -55,7 +75,16 @@ struct Handle {
     BY_HANDLE_FILE_INFORMATION info(bool directory) const {
         BY_HANDLE_FILE_INFORMATION s{};
         if (!GetFileInformationByHandle(value, &s)) input_error("Cannot inspect the publication folder.");
-        if (GetFileType(value) != FILE_TYPE_DISK || (s.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) ||
+        if (s.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) {
+            FILE_ATTRIBUTE_TAG_INFO tag{};
+            if (!GetFileInformationByHandleEx(value, FileAttributeTagInfo, &tag, sizeof tag) ||
+                !cloud_file(tag.ReparseTag))
+                input_error(unsafe);
+        }
+        if (s.dwFileAttributes &
+            (FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_RECALL_ON_OPEN))
+            input_error("Keep the draft on this device or choose a fully downloaded folder.");
+        if (GetFileType(value) != FILE_TYPE_DISK || (!directory && s.nNumberOfLinks != 1) ||
             ((s.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory)
             input_error(unsafe);
         return s;
@@ -140,7 +169,7 @@ struct Resources::Root {
     Handle directory;
     std::wstring prefix;
 
-    explicit Root(const fs::path& path) : base(fs::absolute(path)), directory(base, true) {
+    explicit Root(const fs::path& path) : base(windows_root(path)), directory(base, true) {
         directory.info(true);
         prefix = directory.resolved();
         if (!prefix.ends_with(L'\\')) prefix += L'\\';
@@ -177,12 +206,15 @@ Resources::Resources(const char* directory) {
             limit("Publication folder exceeds traversal limits.");
         const auto& entry = it->path();
         auto attr = GetFileAttributesW(entry.c_str());
-        if (attr == INVALID_FILE_ATTRIBUTES || attr & FILE_ATTRIBUTE_REPARSE_POINT) input_error(unsafe);
+        if (attr == INVALID_FILE_ATTRIBUTES) input_error(unsafe);
         bool dir = (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
         Handle handle(entry, dir);
         auto s = handle.info(dir);
         root_->within(handle);
-        if (dir) continue;
+        if (dir) {
+            if (it.depth() + 1 >= 128) limit("Publication folder exceeds nesting limits.");
+            continue;
+        }
         auto u8 = entry.lexically_relative(root_->base).generic_u8string();
         auto& item = add(View(reinterpret_cast<const char*>(u8.data()), u8.size()),
                          pair64(s.nFileSizeHigh, s.nFileSizeLow));
@@ -221,7 +253,7 @@ Resources::Resources(const char* directory) {
             if (S_ISDIR(s.st_mode)) {
                 prefix += '/';
                 self(self, openat(fd, entry->d_name, directory_flags), prefix, depth + 1);
-            } else if (S_ISREG(s.st_mode)) {
+            } else if (S_ISREG(s.st_mode) && s.st_nlink == 1) {
                 auto& item = add(prefix, u64(s.st_size));
                 item.device = u64(s.st_dev);
                 item.file = u64(s.st_ino);
@@ -239,11 +271,13 @@ Resources::Resources(const char* directory) {
 #endif
 }
 
-View Resources::load(size_t index, Scratch& scratch, const Archive::Consumer* sink) const {
+View Resources::load(size_t index, Scratch& scratch, const Archive::Consumer* sink, size_t maximum) const {
     auto& item = items[index];
+    const auto length = std::min<size_t>(maximum, item.size);
     if (!root_) {
-        if (sink) (*sink)(item.bytes);
-        return item.bytes;
+        auto bytes = item.bytes.substr(0, length);
+        if (sink) (*sink)(bytes);
+        return bytes;
     }
 #ifdef __EMSCRIPTEN__
     (void)scratch;
@@ -276,17 +310,18 @@ View Resources::load(size_t index, Scratch& scratch, const Archive::Consumer* si
         openat(parent, item.path.c_str() + start, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     auto check = [&] {
         struct stat s{};
-        if (fstat(file.get(), &s) || !S_ISREG(s.st_mode) || u64(s.st_dev) != item.device ||
-            u64(s.st_ino) != item.file || u64(s.st_size) != item.size || modified(s) != item.stamp)
+        if (fstat(file.get(), &s) || !S_ISREG(s.st_mode) || s.st_nlink != 1 ||
+            u64(s.st_dev) != item.device || u64(s.st_ino) != item.file || u64(s.st_size) != item.size ||
+            modified(s) != item.stamp)
             input_error(changed, item.path);
     };
 #endif
     check();
-    auto capacity = sink ? std::min<size_t>(block_size, item.size) : item.size;
+    auto capacity = sink ? std::min(block_size, length) : length;
     auto buffer = scratch.acquire(capacity);
     size_t offset = 0;
     do {
-        auto n = std::min<size_t>(capacity, item.size - offset);
+        auto n = std::min(capacity, length - offset);
         size_t used = 0;
         while (used < n) {
 #ifdef _WIN32
@@ -302,9 +337,9 @@ View Resources::load(size_t index, Scratch& scratch, const Archive::Consumer* si
         }
         if (sink) (*sink)(View(buffer, n));
         offset += n;
-    } while (offset < item.size);
+    } while (offset < length);
     check();
-    return sink ? View{} : View(buffer, item.size);
+    return sink ? View{} : View(buffer, length);
 #endif
 }
 } // namespace lint

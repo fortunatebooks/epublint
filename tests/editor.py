@@ -49,7 +49,7 @@ class EditorTest(unittest.TestCase):
                 self.assertEqual(status(result), expected, report["messages"][:2])
             if hits is not None:
                 self.assertEqual(cache_hits(result), hits)
-            self.assertFalse(truncated(result))
+            self.assertEqual(bool(truncated(result)), report.get("dependencies", {}).get("truncated", False))
             if "dependencies" in report:
                 actual = []
                 a, b = c.c_char_p(), c.c_char_p()
@@ -101,6 +101,26 @@ class EditorTest(unittest.TestCase):
                                                (OPF, STYLE), (NAV, CHAPTER), (CHAPTER, STYLE)})
         self.assertEqual(count(None), 0)
         self.assertFalse(truncated(None))
+        self.assertNotIn("truncated", report["dependencies"])
+
+    def test_normalized_graph_and_metadata_links(self):
+        decomposed = "EPUB/e\u0301dition.opf"
+        canonical = "EPUB/édition.opf"
+        data = changed(book(), CONTROL, OPF, decomposed)
+        data[decomposed] = data.pop(OPF)
+        data = changed(data, CHAPTER, "</head>", '<link rel="next" href="../nav.xhtml"/></head>')
+        data = changed(data, decomposed, "</package>",
+                       '<collection role="https://example.org/collection">'
+                       '<link href="missing.xhtml"/><link href="https://example.org/book"/>'
+                       '</collection></package>')
+        raw = pack(data)
+        for result in (self.check(data, expected=0), self.read(check_ex(None, raw, len(raw), 4), 0)):
+            self.assertIn((CONTROL, canonical), links(result))
+            self.assertIn((canonical, CHAPTER), links(result))
+            self.assertIn((canonical, "EPUB/missing.xhtml"), links(result))
+            self.assertIn((CHAPTER, NAV), links(result))
+            self.assertNotIn(decomposed, result["dependencies"]["paths"])
+            self.assertFalse(any("example.org" in s for s in result["dependencies"]["paths"]))
 
     def test_cached_referrers(self):
         original, edit = novel(40, 1)
@@ -121,11 +141,71 @@ class EditorTest(unittest.TestCase):
                        '<a href="#start">Same</a><a href="../missing.xhtml#x">A</a>'
                        '<a href="../missing.xhtml#y">B</a></p>')
         data[STYLE] = 'p {background: url("art.png")}'
+        data = changed(data, OPF, "</metadata>", '<link rel="record" href="https://example.org/record.xml"'
+                       ' media-type="application/xml"/></metadata>')
         report = self.check(data, expected=1)
         self.assertIn((STYLE, "EPUB/art.png"), links(report))
         self.assertIn((CHAPTER, "EPUB/missing.xhtml"), links(report))
         self.assertNotIn((CHAPTER, CHAPTER), links(report))
         self.assertFalse(any("example.org" in s for s in report["dependencies"]["paths"]))
+
+    def test_binary_headers_and_final_archive(self):
+        from a11y_samples import sample
+        data = sample('<h1>One</h1><img src="../dot.png" alt="A dot"/>')
+        name = "EPUB/dot.png"
+        data[name] += bytes(2 * 1024 * 1024)
+        report = self.match_inputs(data)
+        self.assertFalse(any(m["ID"] == "MED-004" for m in report["messages"]))
+        # The bytes after the header still matter to the CRC check at export.
+        buf = BytesIO()
+        with ZipFile(buf, "w", ZIP_STORED) as z:
+            for path, body in data.items():
+                z.writestr(path, body)
+        raw = bytearray(buf.getvalue())
+        raw[raw.index(data[name][:20]) + 1000000] ^= 0x01
+        report = self.read(check_ex(self.session, bytes(raw), len(raw), 4), 1)
+        self.assertIn("PKG-004", {m["ID"] for m in report["messages"]})
+        data[name] = b"bad" + data[name][3:]
+        report = self.match_inputs(data)
+        self.assertIn("MED-004", {m["ID"] for m in report["messages"]})
+
+    def test_xml_chunk_boundaries(self):
+        # Place a type value across a 64 KiB file read, under two rootfiles.
+        data = changed(book(), CONTROL, "</rootfiles>",
+                       '<rootfile full-path="EPUB/other.opf" media-type="application/oebps-package+xml"/>'
+                       '</rootfiles>')
+        data["EPUB/other.opf"] = data[OPF]
+        head = ('<metadata xmlns="http://www.idpf.org/2013/metadata" unique-identifier="id"'
+                ' xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                '<dc:identifier id="id">a</dc:identifier><meta property="dcterms:modified">'
+                '2026-01-01T00:00:00Z</meta><!--')
+        mid = "--><dc:type>"
+        prefix = head + "x" * (65526 - len(head + mid)) + mid
+        for value, expected in (("edupub", 2), ("edupub" + " " * 200 + "x", 0), ("edu pub", 0)):
+            data["META-INF/metadata.xml"] = prefix + " " * 125 + value + "</dc:type></metadata>"
+            report = self.match_inputs(data)
+            self.assertEqual(sum("EDUPUB type" in m["message"] for m in report["messages"]), expected)
+        del data["EPUB/other.opf"], data["META-INF/metadata.xml"]
+        (self.draft / "EPUB/other.opf").unlink()
+        (self.draft / "META-INF/metadata.xml").unlink()
+        report = self.match_inputs(changed(book(), OPF, "<manifest>", "<manifest>" + "x" * 131072))
+        self.assertEqual([m["ID"] for m in report["messages"]], ["RSC-005"])
+
+    def match_inputs(self, data):
+        write(self.draft, data)
+        expected = self.check(data)
+        report = self.read(directory(None, self.path, 4))
+        self.assertEqual(report["messages"], expected["messages"])
+        self.assertEqual(report["dependencies"], expected["dependencies"])
+        buf = BytesIO()
+        with ZipFile(buf, "w", ZIP_STORED) as archive:
+            for name, body in data.items():
+                archive.writestr(name, body)
+        for raw in (buf.getvalue(), pack(data)):
+            report = self.read(check_ex(None, raw, len(raw), 4))
+            self.assertEqual(report["messages"], expected["messages"])
+            self.assertEqual(report["dependencies"], expected["dependencies"])
+        return expected
 
     def test_zip_checks_cannot_be_cached_away(self):
         data = book()
@@ -159,6 +239,8 @@ class EditorTest(unittest.TestCase):
             rows = (Entry * 2)(Entry(first.encode(), b"", 0), Entry(second.encode(), b"", 0))
             report = self.read(resources(None, rows, 2, 0), 1)
             self.assertIn("OPF-060", {m["ID"] for m in report["messages"]})
+            if first != "a" or first == second:
+                self.assertIs(report["dependencies"]["truncated"], True)
         self.check({**book(), "mimetype": b"application/epub+zip\n"}, expected=1)
 
     def run_cli(self, *args, expected=0, cwd=None):
@@ -184,6 +266,12 @@ class EditorTest(unittest.TestCase):
         os.link(self.draft / NAV, self.root / "alias")
         self.run_cli("--json", self.root / "alias", self.draft, expected=2)
         self.assertEqual((self.draft / NAV).read_text(), original[NAV])
+        self.run_cli(self.draft, expected=2)
+        (self.root / "alias").unlink()
+        p = self.run_cli("--json", self.root / "another.json", self.root / "no-such", expected=2)
+        self.assertIn(b"LINT-002", p.stderr)
+        p = self.run_cli("--json", self.root / "none" / "report.json", self.draft, expected=2)
+        self.assertIn(b"report", p.stderr.lower())
 
     @unittest.skipIf(os.name == "nt", "creating symlinks can require additional privileges on Windows")
     def test_links_and_special_files(self):

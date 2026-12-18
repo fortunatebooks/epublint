@@ -178,11 +178,13 @@ Both functions arrived in 0.5. Use the matching SDK.
 In Rust, call `session.collect_dependencies(true)` once, then
 `session.resources(&entries, Options::default())` with a slice of
 `(&str, &[u8])` pairs. A folder uses `session.directory(path, Options::default())`.
-The dependency option persists until you turn it off, including across a reset.
+The dependency option persists until you turn it off, including across a reset. Read the graph from the JSON report.
 
 Pick a folder containing just the publication. Read from a stable local
-snapshot. Links, reparse points and special files inside a folder cause a
-tool failure. The directory reader checks file identity, size and modification
+snapshot. Symbolic links, hard-linked files, junctions and special files
+inside a folder cause a tool failure. On Windows, keep cloud files on this
+device. Only local Cloud Files tags are eligible among
+[reparse points](https://learn.microsoft.com/en-us/windows/win32/fileio/reparse-point-tags). The directory reader checks file identity, size and modification
 time around each read. This cannot detect every concurrent save. Avoid
 concurrent writes and discard stale reports. Save JSON **outside** the book.
 For a folder supplied by someone else, use a separate low-privilege worker
@@ -193,7 +195,9 @@ than 128 nested directories under the root. Resource names have a 16 MiB
 combined budget. Each file can hold up to 256 MiB and the total is 2 GiB.
 The usual parser and validation budgets still apply. Loose files can cause
 fewer cache hits than the same publication in a ZIP because the 512 KiB
-reuse threshold applies to the bytes as supplied.
+reuse threshold applies to the bytes as supplied. Loose binary assets use a short header read.
+Every ZIP check still verifies the entire archive including binary payloads
+unless a fatal problem interrupts it.
 
 Check `checker.input` for `directory` or `resources`. Both set
 `checker.archiveChecked` to `false`. A clean result says nothing about ZIP
@@ -229,14 +233,15 @@ until you free the report.
 
 If tracking exceeds 4 MiB of paths, 65,535 names or 500,000 collected pairs,
 `dependencies.truncated` and `epublint_dependencies_truncated(report)` indicate
-that the list is partial. This limit has no effect on the validation rules.
-An error, a skipped document or an interrupted check can also leave gaps.
+that the list is partial. Aborted checks and fatal findings also set the
+flag. Graph limits have no effect on the validation rules. Errors and
+skipped documents can still leave gaps.
 Use the graph as a navigation aid. Always submit the whole snapshot.
 
 ### Experiment with reopening an unchanged book
 
 The library keeps summaries in memory for a single session. The optional
-[Python experiment](../tools/recheck.py) tries a different approach across
+[Python experiment in the source checkout](https://github.com/fortunatebooks/epublint/blob/main/tools/recheck.py) tries a different approach across
 process restarts. It remembers up to 512 fingerprints of entirely clean
 EPUBs of up to 32 MiB. It runs default checks on the exact bytes hashed
 and keys the result on the engine binary and platform as well. Even a

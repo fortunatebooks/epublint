@@ -106,7 +106,12 @@ def main():
             (args.write / name).write_bytes(value)
     output = {"rounds": args.rounds, "chapters": args.chapters,
               "paragraphs_per_chapter": args.paragraphs,
-              "archive_bytes": len(pair[0]), "shared_css_bytes": len(data[0]["EPUB/style.css"])}
+              "shared_css_bytes": len(data[0]["EPUB/style.css"])}
+    if args.mode == "archive":
+        output["archive_bytes"] = len(pair[0])
+    else:
+        output["resource_bytes"] = sum(len(value.encode() if isinstance(value, str) else value)
+                                       for value in data[0].values())
     output["mode"] = args.mode
     with tempfile.TemporaryDirectory() as temp:
         if args.mode == "resources":

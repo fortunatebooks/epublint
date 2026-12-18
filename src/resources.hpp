@@ -19,17 +19,19 @@ class Resources {
     };
 
     Member& add(View name, u64 size, View data = {});
-    View load(size_t index, Scratch& scratch, const Archive::Consumer* sink) const;
+    View load(size_t index, Scratch& scratch, const Archive::Consumer* sink, size_t maximum) const;
 
   public:
     std::vector<Member> items;
     explicit Resources(const char* directory);
     Resources(const epublint_resource* sources, size_t count);
 
-    View read(size_t index, Scratch& scratch) const { return load(index, scratch, nullptr); }
+    View read(size_t index, Scratch& scratch, size_t maximum = SIZE_MAX) const {
+        return load(index, scratch, nullptr, maximum);
+    }
 
     void stream(size_t index, Scratch& scratch, const Archive::Consumer& sink) const {
-        load(index, scratch, &sink);
+        load(index, scratch, &sink, SIZE_MAX);
     }
 };
 } // namespace lint

@@ -97,6 +97,8 @@ class Archive {
     void scan_binaries(std::span<BinaryScan> scans, const std::function<void()>& leading);
     // Each callback consumes immutable bytes before the next read reuses storage.
     using Consumer = std::function<void(View)>;
+    // Loose media has no CRC to compute. Only fetch the header the rules need.
+    View loose_header(const Entry& e);
     View packed(const Entry& e);
     void consume(const Entry& e, const Consumer& sink, std::optional<View> loaded = {});
 };
