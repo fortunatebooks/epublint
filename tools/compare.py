@@ -61,21 +61,30 @@ def rejected(report):
     return any(key.startswith(("ERROR:", "FATAL:")) for key in report)
 
 
-def compare(reference, actual):
+def compare(reference, actual, *, differences=False):
     if len(reference) != len(actual):
         raise ValueError("Expected one reference row for each input in the same order")
     missed, extra = Counter(), Counter()
     counts = dict(books=len(reference), truncated_reports=0, reference_rejections=0, checker_rejections=0,
                   false_positives=0, false_negatives=0, same_verdict=0, same_severity_and_id_set=0,
                   same_counts_by_severity_and_id=0)
-    for ref, got in zip(reference, actual):
+    if differences:
+        counts["differences"] = []
+    for number, (ref, got) in enumerate(zip(reference, actual), 1):
         a, b = rejected(ref), rejected(got)
         counts["reference_rejections"] += a
         counts["checker_rejections"] += b
         counts["false_positives"] += b and not a
         counts["false_negatives"] += a and not b
         counts["same_verdict"] += a == b
-        if getattr(got, "truncated", False) or getattr(ref, "truncated", False):
+        truncated = getattr(got, "truncated", False) or getattr(ref, "truncated", False)
+        if differences and (truncated or ref != got or a != b):
+            # Keep the mapping to paths local. A capped list can't tell us what's missing.
+            row = dict(input_number=number, reference_rejected=a, checker_rejected=b, truncated=truncated)
+            if not truncated:
+                row.update(missing=dict(ref - got), extra=dict(got - ref))
+            counts["differences"].append(row)
+        if truncated:
             counts["truncated_reports"] += 1
             continue  # Set and count comparisons require complete diagnostic lists.
         counts["same_severity_and_id_set"] += ref.keys() == got.keys()
@@ -89,6 +98,8 @@ def compare(reference, actual):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--epublint", default="epublint")
+    ap.add_argument("--differences", action="store_true",
+                    help="Include one-based input numbers, verdicts and per-code count differences")
     ap.add_argument("--require-verdict-match", action="store_true",
                     help="Fail if EPUBLint and EPUBCheck disagree on whether any book has errors")
     ap.add_argument("--epubveri", help="Optional path to an external epubveri CLI")
@@ -98,9 +109,12 @@ def main():
     args = ap.parse_args()
     paths = input_paths(args.paths)
     ref, _ = parse_oracle(args.oracle)
-    result = {"epublint": compare(ref, read_reports(binary(args.epublint), paths, False))}
+    def run_comparison(command, rust=False):
+        return compare(ref, read_reports(binary(command), paths, rust), differences=args.differences)
+
+    result = {"epublint": run_comparison(args.epublint)}
     if args.epubveri:
-        result["epubveri"] = compare(ref, read_reports(binary(args.epubveri), paths, True))
+        result["epubveri"] = run_comparison(args.epubveri, rust=True)
     print(json.dumps(result, indent=2, sort_keys=True))
     if args.require_verdict_match and result["epublint"]["same_verdict"] != len(paths):
         raise SystemExit(1)

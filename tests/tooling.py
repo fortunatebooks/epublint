@@ -10,6 +10,7 @@ import unittest
 from books import CHAPTER, book, changed, pack
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import additional_samples
 import batch_benchmark
 import benchmark
 import check_modes
@@ -21,6 +22,14 @@ library = Path(sys.argv.pop(1)).resolve()
 
 
 class ToolingTest(unittest.TestCase):
+    def test_repeat_archives_count_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            a, b, c = [Path(folder) / f"{x}.epub" for x in "abc"]
+            a.write_bytes(pack(book()))
+            b.write_bytes(pack(book(False)))
+            c.write_bytes(a.read_bytes())
+            self.assertEqual(list(additional_samples.unique([a, b, c])), [a, b])
+
     def test_verdict_and_diagnostics_are_distinct(self):
         oracle, times = compare.parse_oracle([
             "1\tERROR:RSC-005,ERROR:RSC-005\n", "2\tWARNING:RSC-017\n", "3\t\n"
@@ -33,12 +42,31 @@ class ToolingTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare.parse_oracle(["-1\tException\n"])
 
+    def test_only_share_code_differences(self):
+        oracle, _ = compare.parse_oracle(["1\t\n", "2\tERROR:RSC-005,ERROR:RSC-005\n", "3\t\n"])
+        found = compare.LintFindings({
+            "checker": {"nFatal": 0, "nError": 1},
+            "messages": [{"severity": "ERROR", "ID": "RSC-005", "message": "private text",
+                          "locations": [{"path": "private.epub"}]}],
+        })
+        reports = [Counter(), found, found]
+        self.assertNotIn("differences", compare.compare(oracle, reports))
+        rows = compare.compare(oracle, reports, differences=True)["differences"]
+        self.assertEqual([r["input_number"] for r in rows], [2, 3])
+        self.assertEqual(rows[0]["missing"], {"ERROR:RSC-005": 1})
+        self.assertEqual(rows[1]["extra"], {"ERROR:RSC-005": 1})
+        self.assertFalse(rows[1]["reference_rejected"])
+        self.assertTrue(rows[1]["checker_rejected"])
+        self.assertNotIn("private", json.dumps(rows))
+
     def test_sampled_reports(self):
         sample = compare.LintFindings({
             "checker": {"nFatal": 1, "nError": 1, "messagesTruncated": True},
             "messages": [{"severity": "ERROR", "ID": "RSC-005"}],
         })
-        stats = compare.compare([Counter(["ERROR:RSC-005"])], [sample])
+        stats = compare.compare([Counter(["ERROR:RSC-005"])], [sample], differences=True)
+        self.assertEqual(stats["differences"], [dict(input_number=1, reference_rejected=True,
+                                                    checker_rejected=True, truncated=True)])
         self.assertEqual(stats["truncated_reports"], 1)
         self.assertEqual(stats["same_verdict"], 1)
         self.assertEqual(stats["same_severity_and_id_set"], 0)
