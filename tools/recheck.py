@@ -128,15 +128,19 @@ def main():
     parser.add_argument("books", nargs="*", type=Path)
     args = parser.parse_args()
     try:
-        path = cache_file(args.cache_dir)
-        entries = load(path, clearing=args.clear)
         if args.clear:
             if args.books or args.library:
                 parser.error("Pass only --clear and --cache-dir")
+            if not args.cache_dir.exists():
+                return 0
+            path = cache_file(args.cache_dir)
+            load(path, clearing=True)
             path.unlink(missing_ok=True)
             return 0
         if not args.library or not args.books:
             parser.error("Supply a trusted --library and at least one EPUB")
+        path = cache_file(args.cache_dir)
+        entries = load(path)
         return review(args.library, args.books, path, entries)
     except (ValueError, OSError, AttributeError) as e:
         parser.error(str(e))

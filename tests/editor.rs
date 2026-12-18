@@ -14,6 +14,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     session.collect_dependencies(true);
     let mut folder = session.directory(&root, options)?;
     assert_eq!(folder.status(), 0);
+    let canonical = std::fs::canonicalize(&root)?;
+    let mut same = session.directory(canonical.to_str().ok_or("invalid path")?, options)?;
+    assert_eq!(same.status(), 0);
+    assert_eq!(folder.json()?, same.json()?);
     let mut report = {
         let names = [
             "EPUB/book.opf",

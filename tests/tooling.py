@@ -67,6 +67,9 @@ class ToolingTest(unittest.TestCase):
             options = [sys.executable, str(Path(recheck.__file__)), "--cache-dir", str(folder)]
             path = folder / recheck.NAME
 
+            subprocess.run([*options, "--clear"], check=True)
+            self.assertFalse(folder.exists())
+
             def run(code, hit):
                 result = subprocess.run([*options, "--library", library, src], capture_output=True)
                 self.assertEqual(result.returncode, code, result.stderr[:200])

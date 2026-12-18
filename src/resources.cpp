@@ -284,7 +284,7 @@ View Resources::load(size_t index, Scratch& scratch, const Archive::Consumer* si
     input_error("Folder checks require a native build.");
 #else
 #ifdef _WIN32
-    Handle file(root_->base / native(item.path), false);
+    Handle file((root_->base / native(item.path)).make_preferred(), false);
     root_->within(file);
     auto check = [&] {
         auto s = file.info(false);

@@ -267,8 +267,12 @@ class EditorTest(unittest.TestCase):
         self.assertEqual((self.draft / NAV).read_text(), original[NAV])
         self.run_cli(self.draft, expected=2)
         (self.root / "alias").unlink()
-        p = self.run_cli("--json", self.root / "another.json", self.root / "no-such", expected=2)
+        out = self.root / "another.json"
+        p = self.run_cli("--json", out, self.draft, self.root / "no-such", expected=2)
         self.assertIn(b"LINT-002", p.stderr)
+        first, second = map(json.loads, out.read_bytes().splitlines())
+        self.assertFalse(first["messages"])
+        self.assertEqual(second["messages"][0]["ID"], "LINT-002")
         p = self.run_cli("--json", self.root / "none" / "report.json", self.draft, expected=2)
         self.assertIn(b"report", p.stderr.lower())
 
