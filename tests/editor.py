@@ -237,10 +237,9 @@ class EditorTest(unittest.TestCase):
             self.check({**book(), path: b""}, expected=1)
         for first, second in (("a", "A"), ("é", "e\u0301"), ("a", "a")):
             rows = (Entry * 2)(Entry(first.encode(), b"", 0), Entry(second.encode(), b"", 0))
-            report = self.read(resources(None, rows, 2, 0), 1)
+            report = self.read(resources(None, rows, 2, 4), 1)
             self.assertIn("OPF-060", {m["ID"] for m in report["messages"]})
-            if first != "a" or first == second:
-                self.assertIs(report["dependencies"]["truncated"], True)
+            self.assertIs(report["dependencies"]["truncated"], True)
         self.check({**book(), "mimetype": b"application/epub+zip\n"}, expected=1)
 
     def run_cli(self, *args, expected=0, cwd=None):
