@@ -10,7 +10,7 @@ import tempfile
 import unittest
 import zipfile
 
-from books import CHAPTER, OPF, STYLE, book, pack
+from books import CHAPTER, CONTROL, OPF, STYLE, book, changed, pack, page
 
 CLI = Path(sys.argv.pop(1)).resolve()
 
@@ -201,6 +201,21 @@ class ArchiveTest(unittest.TestCase):
         for row in self.reports(cases):
             self.assertEqual(row["checker"]["nFatal"], 0)
             self.assertNotIn("PKG-004", [msg["ID"] for msg in row["messages"]])
+
+    def test_single_rendition_mapping_crc(self):
+        link = '<links><link rel="mapping" media-type="application/xhtml+xml" href="map.xhtml"/></links>'
+        items = changed(book(), CONTROL, '</container>', link + '</container>')
+        items["map.xhtml"] = page('<nav epub:type="resource-map"/>',
+                                  '<meta name="epub.multiple.renditions.version" content="1.0"/>')
+        data = pack(items)
+        central = data.rindex(b"PK\x01\x02")
+        local = struct.unpack_from("<I", data, central + 42)[0]
+        bad = replace_int(replace_int(data, central + 16, "I", 0), local + 14, "I", 0)
+        good, damaged = self.reports([data, bad])
+        self.assertTrue(good["validation"]["complete"])
+        self.assertFalse(damaged["validation"]["complete"])
+        self.assertEqual(damaged["validation"]["checks"]["archive"], "partial")
+        self.assertIn("PKG-004", [m["ID"] for m in damaged["messages"]])
 
     def test_streaming_crc(self):
         # Incompressible Deflate data exceeds the packed buffer limit.

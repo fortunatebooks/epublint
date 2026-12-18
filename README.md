@@ -332,7 +332,7 @@ reports are never required to build the project.
 * [Mode comparison](tools/check_modes.py) checks complete CLI reports against
   stateless and incremental library calls on the same inputs.
 * [Report tests](tools/check_reports.py) verify the schema and check totals,
-  coverage and dependencies across all eight input options.
+  coverage and dependencies across all eight combinations of report options.
 * [Runtime upgrade tests](tools/check_abi.py) build C, C++ and Rust clients
   with an older SDK and rerun them against a newer shared library.
 * [Editor benchmark](tools/session_benchmark.py) alternates revisions of a

@@ -222,6 +222,18 @@ bool javascript(View t) {
                   "text/x-javascript", "text/jscript");
 }
 
+bool supported_media(View mime) {
+    auto semicolon = mime.find(';');
+    auto base = trim(mime.substr(0, semicolon));
+    if (base == "audio/mp4" && semicolon != View::npos) {
+        auto codec = mime.substr(semicolon + 1);
+        return codec.find("mp4a") != View::npos || codec.find("opus") != View::npos ||
+               codec.find("aac") != View::npos;
+    }
+    if (base == "audio/ogg" && semicolon != View::npos) return mime.find("opus") != View::npos;
+    return core_media(base);
+}
+
 bool core_media(View t) {
     return content_type(t) || font_type(t) || javascript(t) ||
            one_of(t, "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/jxl",

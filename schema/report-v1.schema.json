@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://raw.githubusercontent.com/fortunatebooks/epublint/main/schema/report-v1.schema.json",
+  "$id": "https://raw.githubusercontent.com/fortunatebooks/epublint/v0.9.0/schema/report-v1.schema.json",
   "title": "EPUBLint report v1",
   "description": "One report for one input. A batch contains one such JSON object per line. Readers should ignore extra fields.",
   "type": "object",

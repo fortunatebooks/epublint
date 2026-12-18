@@ -54,6 +54,7 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(checks[key], expected, checks)
         self.assertEqual(complete, all(v not in {"partial", "skipped"} for v in checks.values()))
         if not complete:
+            self.assertTrue(data["messages"])
             self.assertTrue(data["dependencies"]["truncated"])
         return data
 
@@ -121,12 +122,83 @@ class ReportTest(unittest.TestCase):
             self.check(data, 1, False, package="partial", documents="partial",
                        references="partial", archive="complete")
 
+    def test_invalid_root_declaration(self):
+        for media in ("", ' media-type=""', ' media-type="application/oebps-package+xmlx"'):
+            root = f'<rootfile full-path="EPUB/other.opf"{media}/>'
+            data = changed(book(), CONTROL, '</rootfiles>', root + '</rootfiles>')
+            report = self.check(data, 1, False, container="partial", package="partial",
+                                documents="partial", references="partial")
+            self.assertIn("RSC-005", {m["ID"] for m in report["messages"]})
+        for path in ('', 'full-path=""', 'full-path="../bad.opf"'):
+            root = f'<rootfile {path} media-type="application/oebps-package+xml"/>'
+            data = changed(book(), CONTROL, "</rootfiles>", root + "</rootfiles>")
+            self.check(data, 1, False, "--accessibility", container="partial", package="partial",
+                       documents="partial", references="partial", media="skipped", accessibility="partial")
+        alternate = '<rootfile full-path="alternative.pdf" media-type="application/pdf"/>'
+        data = changed(book(False), CONTROL, '</rootfiles>', alternate + '</rootfiles>')
+        self.check({**data, "alternative.pdf": b"%PDF-1.3"}, 0, True)
+
+    def test_single_mapping(self):
+        link = '<links><link rel="mapping" media-type="application/xhtml+xml" href="map.xhtml"/></links>'
+        data = changed(book(), CONTROL, '</container>', link + '</container>')
+        report = self.check(data, 1, False, container="partial", archive="complete")
+        self.assertIn("RSC-007", {m["ID"] for m in report["messages"]})
+        mapping = page('<nav epub:type="resource-map"/>',
+                       '<meta name="epub.multiple.renditions.version" content="1.0"/>')
+        self.check({**data, "map.xhtml": mapping}, 0, True, container="complete")
+        self.check({**data, "map.xhtml": "<bad"}, 1, False, container="partial")
+
+    def test_parser_selection(self):
+        for mime in ("text/css ", "text/css; charset=utf-8", " Text/CSS ; charset=utf-8"):
+            data = changed(book(), OPF, '"text/css"', f'"{mime}"')
+            report = self.check({**data, STYLE: b"/*\xff*/"}, 1, False,
+                                stylesheets="partial", references="partial", media="notApplicable")
+            self.assertIn("CSS-004", {m["ID"] for m in report["messages"]})
+        data = changed(book(), OPF, '"application/xhtml+xml"', '"Application/XHTML+XML; charset=utf-8"')
+        self.check(data, 0, True, documents="complete")
+        self.check({**data, CHAPTER: "<bad"}, 1, False, documents="partial", references="partial")
+
+    def test_codec_parameters_still_apply(self):
+        audio = '<item id="sound" href="sound.ogg" media-type="audio/ogg; codecs=opus"/>'
+        data = changed(book(), OPF, "</manifest>", audio + "</manifest>")
+        data["EPUB/sound.ogg"] = b"OggS"
+        data[CHAPTER] = page('<p id="start"><audio src="../sound.ogg"/></p>')
+        self.check(data, 0, True, media="complete")
+        unsupported = changed(data, OPF, "codecs=opus", "codecs=vorbis")
+        report = self.check(unsupported, 1, True, media="complete")
+        self.assertIn("RSC-032", {m["ID"] for m in report["messages"]})
+
+    def test_data_url_is_not_remote(self):
+        entry = '<item id="inline" href="data:text/css,p%7B%7D" media-type="text/css"/>'
+        data = changed(book(), OPF, "</manifest>", entry + "</manifest>")
+        report = self.check(data, 1, False, stylesheets="partial", references="partial")
+        self.assertIn("RSC-029", {m["ID"] for m in report["messages"]})
+        self.assertNotIn("excluded", report["validation"])
+
+    def test_forbidden_resource(self):
+        entry = '<item id="zip" href="../mimetype" media-type="text/plain"/>'
+        data = changed(book(), OPF, "</manifest>", entry + "</manifest>")
+        report = self.check(data, 1, False, media="partial")
+        self.assertIn("PKG-025", {m["ID"] for m in report["messages"]})
+
+    def test_skipped_duplicate(self):
+        first = '<item id="bin" href="text/chapter.xhtml" media-type="application/octet-stream"/>'
+        data = changed(book(), OPF, "<manifest>", "<manifest>" + first)
+        self.check({**data, CHAPTER: "<bad"}, 1, False, documents="partial", references="partial")
+
+    def test_undeclared_entity(self):
+        dtd = '<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+        data = {**book(False), CHAPTER: dtd + page('<p id="start">&missing;</p>', v3=False)}
+        self.check(data, 1, False, documents="partial", references="partial")
+
     def test_sampling_is_separate(self):
         chapter = page('<p id="start"/>' + '<p colspan="2"/>' * 1100)
         report = self.check({**book(), CHAPTER: chapter}, 1, True)
         self.assertTrue(report["checker"]["messagesTruncated"])
         self.assertEqual(len(report["messages"]), 1000)
         self.assertEqual(report["checker"]["nError"], 1100)
+        plain = subprocess.run([CLI, self.path], capture_output=True)
+        self.assertIn(b"Showing 1000 of 1100 findings.", plain.stdout)
         self.assertNotIn("truncated", report["dependencies"])
 
     @unittest.skipIf(validator is None, "Install jsonschema 4 to run schema assertions")

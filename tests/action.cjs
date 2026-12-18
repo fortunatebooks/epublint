@@ -29,9 +29,10 @@ async function test(tmp) {
         fs.symlinkSync("../private.epub", path.join(work, "alias.epub"));
         await assert.rejects(check({ ...job, INPUT_FILE: "alias.epub" }, pin), /inside/);
     }
+    fs.truncateSync(job.GITHUB_OUTPUT);
     load("encrypted");
     assert.equal(await run(job, pin), 0);
-    assert.match(fs.readFileSync(job.GITHUB_OUTPUT, "utf8"), /complete=false/);
+    assert.match(fs.readFileSync(job.GITHUB_OUTPUT, "utf8"), /^status=0\nerrors=0\nwarnings=1\nreviews=0\ncomplete=false\n$/);
     load("invalid");
     const bad = await check({ ...job, INPUT_ACCESSIBILITY: "true" }, pin);
     assert.equal(bad.complete, true);

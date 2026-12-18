@@ -262,7 +262,14 @@ struct Publication {
                 unavailable();
                 continue;
             }
-            if (book.find(item.path) != &item) continue;
+            if (const auto* first = book.find(item.path); first != &item) {
+                // OPF-074 was already reported. One parse cannot cover two
+                // incompatible resource types or navigation contexts.
+                if (!first || first->type != item.type ||
+                    ((first->properties ^ item.properties) & (Nav | DataNav)))
+                    unavailable();
+                continue;
+            }
             seen.emplace(item.entry);
             if ((work += item.entry->size) > 2048ULL * MiB)
                 limit("Renditions exceed the processing budget.", item.path);
@@ -355,6 +362,7 @@ struct Publication {
         bool any = false, missing_shared_type = false;
         for (const auto& root : ocf.roots) {
             checks.start(Check::package);
+            if (ocf.missing_package) checks.interrupt(Check::package);
             report.link(container_path, root);
             auto entry = zip.find(root);
             if (!entry) {
@@ -367,6 +375,14 @@ struct Publication {
             if (!read_package(zip, xml, report, budget, *entry, book)) {
                 checks.interrupt(Check::package);
                 continue;
+            }
+            if (book.v3 && ocf.alternate) {
+                Context{report, container_path}.err(
+                    "RSC-005", "EPUB 3 rootfiles require media-type application/oebps-package+xml.",
+                    *ocf.alternate);
+                checks.interrupt(Check::container);
+                checks.interrupt(Check::package);
+                ocf.alternate.reset();
             }
             if (&root == &ocf.roots.back()) checks.finish(Check::package);
             if (!any && ocf.roots.size() > 1) {
@@ -414,18 +430,6 @@ bool allowed_remote(Role role, View type) {
     return role == Role::media || role == Role::video || role == Role::video_source ||
            role == Role::audio_source || role == Role::overlay_audio || role == Role::font ||
            (role == Role::object && (type.starts_with("audio/") || type.starts_with("video/")));
-}
-
-bool supported(View mime) {
-    auto semicolon = mime.find(';');
-    auto base = trim(mime.substr(0, semicolon));
-    if (base == "audio/mp4" && semicolon != View::npos) {
-        auto codec = mime.substr(semicolon + 1);
-        return codec.find("mp4a") != View::npos || codec.find("opus") != View::npos ||
-               codec.find("aac") != View::npos;
-    }
-    if (base == "audio/ogg" && semicolon != View::npos) return mime.find("opus") != View::npos;
-    return core_media(base);
 }
 
 void features(Context c, const Item& item, u32 actual) {
@@ -496,7 +500,7 @@ void Publication::graph(Package& book) {
             if (ref.role == Role::audio_source) {
                 auto dest = resolve_ref(ref);
                 auto resource = book.find(dest.path);
-                if (resource && (supported(resource->type) || resource->fallback_core))
+                if (resource && (resource->supported || resource->fallback_core))
                     audio_groups.insert(ref.group);
             }
         for (const auto& r : doc.refs) {
@@ -519,7 +523,7 @@ void Publication::graph(Package& book) {
                 View type = View(target.path).substr(5);
                 if (link)
                     c.err("RSC-029", "Data URLs are not allowed as document links.", r.pos);
-                else if (role == Role::image && !supported(type))
+                else if (role == Role::image && !supported_media(type))
                     c.err("RSC-032", "Missing fallback for data URL.", r.pos);
                 continue;
             }
@@ -563,8 +567,7 @@ void Publication::graph(Package& book) {
                           r.pos);
                 continue;
             }
-            auto type = View(dest->type);
-            View mime = trim(type.substr(0, type.find(';')));
+            auto mime = View(dest->type);
             // External SVG embeds may be declared. Only inline markup requires the property.
             if (mime == svg && (item.properties & InlineSvg) &&
                 (role == Role::image || role == Role::object || role == Role::frame ||
@@ -594,7 +597,7 @@ void Publication::graph(Package& book) {
             if (role == Role::image && mime != svg && target.has_hash)
                 c.warn("RSC-009", "Fragment on a non-SVG image.", r.pos);
             if (role == Role::overlay_audio) {
-                if (!supported(type) || !mime.starts_with("audio/"))
+                if (!dest->supported || !mime.starts_with("audio/"))
                     c.err("MED-005", "Unsupported overlay audio.", r.pos);
                 if (target.has_hash) c.err("MED-014", "Overlay audio cannot use URL fragments.", r.pos);
             }
@@ -607,27 +610,27 @@ void Publication::graph(Package& book) {
                 else if (dest->overlay != item.id)
                     c.err("MED_012", "Overlay and package references disagree.", r.pos);
             }
-            if (role == Role::picture_image && !supported(type))
+            if (role == Role::picture_image && !dest->supported)
                 c.err("MED-003", "Use a core image type as picture fallback.", r.pos);
-            if (role == Role::picture_source && !supported(type) && hint.empty())
+            if (role == Role::picture_source && !dest->supported && hint.empty())
                 c.err("MED_007", "Declare the source type for a foreign picture resource.", r.pos);
             if (!dest->fallback_core && !r.fallback) {
                 bool image = role == Role::image || role == Role::poster || role == Role::background;
                 bool embedded = role == Role::object || role == Role::media || role == Role::frame ||
                                 (role == Role::video && mime.starts_with("audio/")) ||
                                 (role == Role::audio_source && !audio_groups.contains(r.group));
-                if ((image && (!supported(type) || !mime.starts_with("image/"))) ||
-                    (embedded && !supported(type) && !mime.starts_with("video/")))
+                if ((image && (!dest->supported || !mime.starts_with("image/"))) ||
+                    (embedded && !dest->supported && !mime.starts_with("video/")))
                     c.err("RSC-032", "No usable fallback for " + quote(dest->path) + ".", r.pos);
             }
             u32 offset = 0;
-            if (!target.fragment.empty() && dest->doc && dest->doc->parsed && xml_type(type)) {
+            if (!target.fragment.empty() && dest->doc && dest->doc->parsed && xml_type(mime)) {
                 View frag = target.fragment;
                 bool cfi = frag.starts_with("epubcfi(");
-                bool svg_view = (type == svg && frag.starts_with("svgView(")) ||
+                bool svg_view = (mime == svg && frag.starts_with("svgView(")) ||
                                 frag.starts_with("xywh=") || frag.starts_with("xyn=");
                 if (role == Role::overlay_text && (cfi || (!ncname(frag) && !svg_view))) {
-                    c.warn(type == svg ? "MED_018" : "MED_017", "Unsupported overlay fragment.", r.pos);
+                    c.warn(mime == svg ? "MED_018" : "MED_017", "Unsupported overlay fragment.", r.pos);
                 } else if (!cfi && !svg_view && !frag.starts_with(":~:text=")) {
                     offset = dest->doc->ids.order(frag);
                     if (!offset) {

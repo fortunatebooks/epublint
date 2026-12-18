@@ -121,7 +121,9 @@ def deb(output, dest, platform, version):
             folder.mkdir(parents=True)
         shutil.copy(exe, binary)
         binary.chmod(0o755)
-        shutil.copy(ROOT / "schema/report-v1.schema.json", docs)
+        data = base / "usr/share/epublint"
+        data.mkdir()
+        shutil.copy(ROOT / "schema/report-v1.schema.json", data)
         (docs / "copyright").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n"
                                          + (ROOT / "THIRD_PARTY.md").read_bytes())
         (control / "control").write_text(f"""Package: epublint
@@ -143,4 +145,7 @@ Description: Fast offline EPUB validator
         subprocess.run(["dpkg-deb", "--root-owner-group", "--build", base, package], check=True)
         extracted = Path(tmp) / "test"
         subprocess.run(["dpkg-deb", "-x", package, extracted], check=True)
+        installed = extracted / "usr/share/epublint/report-v1.schema.json"
+        if installed.read_bytes() != (ROOT / "schema/report-v1.schema.json").read_bytes():
+            raise SystemExit("Debian package schema differs from the source distribution")
         subprocess.run([extracted / "usr/bin/epublint", dest / "sample.epub"], check=True)

@@ -11,6 +11,10 @@ int main() {
     Session session;
     auto report = (session.*memory)(Buffer{});
     if (complete(report)) return 1;
+    auto counts = totals(report);
+    if (!counts || !counts->fatal || check_state(report, "archive") != "partial" ||
+        !check_state(report, "unknown").empty())
+        return 1;
     const epublint_resource draft[] = {{"mimetype", "test", 4}};
     auto unpacked = session.validate_resources(draft, EPUBLINT_DEPENDENCIES);
     if (epublint_status(unpacked.get()) != EPUBLINT_INVALID ||

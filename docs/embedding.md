@@ -321,7 +321,11 @@ if (epublint_get_totals(report, &n, sizeof n)) {
 ```
 
 `epublint_check_state` returns a static string or null for an unknown key.
-Use the names in the [report guide](report.md). An empty findings list
+Use the names in the [report guide](report.md). The C++ helpers are
+`epublint::complete(report)`, `epublint::check_state(report, "documents")`
+and `epublint::totals(report)`. The last two return an empty view for an
+unknown key and an empty optional for a missing report, respectively.
+ABI 1 freezes the layout of `epublint_totals`. An empty findings list
 alone can't tell you whether a check finished. The examples in this SDK
 return the validator status so scripts can apply their own coverage policy.
 

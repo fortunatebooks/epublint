@@ -29,6 +29,8 @@ def check(data, flags):
     stopped = any(s in ("partial", "skipped") for s in result["checks"].values())
     if result["complete"] != (not stopped and not totals["FATAL"]):
         return "completion"
+    if not result["complete"] and not data["messages"]:
+        return "missing explanation for an incomplete check"
     if bool(flags & 2) != bool(checker.get("accessibility")):
         return "accessibility option"
     if not (flags & 1) and any("excerpt" in p for m in data["messages"] for p in m["locations"]):

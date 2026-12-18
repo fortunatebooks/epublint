@@ -246,7 +246,7 @@ int execute(const Strings& args) {
                     epublint_totals counts{};
                     if (epublint_get_totals(report.get(), &counts, sizeof counts) &&
                         counts.messages_truncated)
-                        stream << "  Showing a sample of "
+                        stream << "  Showing " << epublint_count(report.get()) << " of "
                                << (counts.fatal + counts.errors + counts.warnings + counts.reviews)
                                << " findings.\n";
                     epublint_finding f{};

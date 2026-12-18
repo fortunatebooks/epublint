@@ -91,7 +91,8 @@ EPUBLINT_API int epublint_complete(const epublint_report* report);
    NULL name or NULL report. See docs/report.md for the scope of each check. */
 EPUBLINT_API const char* epublint_check_state(const epublint_report* report, const char* name);
 
-/* Totals include findings omitted from a sampled report. Accessibility
+/* This layout is frozen for ABI 1. Future additions will use separate
+   functions. Totals include findings omitted from a sampled report. Accessibility
    errors and warnings are subsets of errors and warnings. Pass sizeof(*out).
    Returns 0 for NULL arguments or an incorrect size, leaving out untouched. */
 typedef struct epublint_totals {

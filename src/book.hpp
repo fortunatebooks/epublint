@@ -124,7 +124,7 @@ struct Item {
     Pos pos;
     u32 properties = 0, order = missing, next = missing;
     bool remote = false, linear = true, fixed = false, linked = false, in_spine = false;
-    bool fallback_content = false, fallback_core = false;
+    bool fallback_content = false, fallback_core = false, supported = false;
     const Entry* entry = nullptr;
     std::shared_ptr<const Summary> doc;
 };
@@ -182,7 +182,8 @@ struct Container {
     Set encrypted, obfuscated;
     std::string mapping;
     std::vector<Pos> unqualified;
-    bool edupub = false, metadata = false, incomplete = false;
+    std::optional<Pos> alternate;
+    bool edupub = false, metadata = false, incomplete = false, missing_package = false;
 };
 
 Container read_container(Archive&, Xml&, Log&);

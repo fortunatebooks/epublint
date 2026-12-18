@@ -137,8 +137,11 @@ struct Callbacks {
                     utf8proc_uint8_t bytes[4];
                     auto n = utf8proc_encode_char(ch, bytes);
                     d.text(View(reinterpret_cast<const char*>(bytes), size_t(n)));
-                } else
+                } else {
                     d.fatal("RSC-016", "Undeclared XHTML entity.", d.pos());
+                    static_cast<Callbacks*>(p)->abort = true;
+                    XML_StopParser(d.parser, XML_FALSE);
+                }
             } else
                 d.err("HTM-011", "Undeclared XML entity.", d.pos());
         });

@@ -16,6 +16,7 @@ Target resolve(Context c, Pos where, View base, View raw, bool v3 = true, bool r
 bool ncname(View s);
 bool language(View s);
 bool date_time(View value, bool modified);
+bool supported_media(View mime);
 bool core_media(View mime);
 bool javascript(View mime);
 } // namespace lint

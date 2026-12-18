@@ -126,7 +126,7 @@ def main():
                         "--no-audit", "--ignore-scripts", "--no-package-lock", archive],
                        cwd=target, check=True)
         subprocess.run(["node", ROOT / "tests/node.cjs", target / "node_modules/epublint",
-                        args.build, version], check=True)
+                        args.build.resolve(), version], cwd=target, check=True)
         subprocess.run(["node", ROOT / "tests/action.cjs", archive, args.build, version, digest], check=True)
         with ZipFile(extension) as z:
             z.extractall(target)

@@ -8,7 +8,8 @@ const fixture = name => fs.readFileSync(path.join(process.argv[3], name + ".epub
 async function run() {
     const archive = fixture("valid");
     const first = await validate(archive);
-    const schema = require(path.resolve(process.argv[2], "report-v1.schema.json"));
+    const installed = require("node:module").createRequire(path.resolve("consumer.cjs"));
+    const schema = installed("epublint/report-v1.schema.json");
     assert.equal(schema.properties.schemaVersion.const, first.report.schemaVersion);
     assert.equal(first.complete, true);
     const partial = await validate(fixture("encrypted"));

@@ -74,6 +74,11 @@ If one rendition cannot be read, a later success in a different rendition cannot
 
 EPUBLint never downloads remote files. It also skips signature checks on fonts with recognized obfuscation. When either exclusion applies, `validation.excluded` gives counts of `remote` and `obfuscated` manifest items across the renditions examined. Those exclusions are part of the defined scope. An encrypted chapter that cannot be read does make the check incomplete.
 
+A declaration that cannot be processed as a publication resource can
+lead to both an error and a partial check. For example, a manifest might
+give one file two different media types. Resolving the conflicting entries
+lets EPUBLint pick the right checks on the next run.
+
 ## Showing findings
 
 Use the totals in `checker`. The number of errors is `nFatal + nError`. The accessibility error and warning counts are subsets of their respective totals. Questions in `nReview` need a person to answer them and do not change the status.

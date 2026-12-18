@@ -54,6 +54,10 @@ int main(void) {
     epublint_report_free(r);
     r = epublint_validate_bytes_ex(NULL, invalid, sizeof invalid, UINT32_MAX);
     CHECK(epublint_status(r) == EPUBLINT_FAILURE);
+    CHECK(!epublint_complete(r));
+    CHECK(epublint_get_totals(r, &counts, sizeof counts));
+    CHECK(!strcmp(epublint_check_state(r, "accessibility"), "disabled"));
+    CHECK(counts.fatal == 1 && strstr(epublint_json(r), "\"status\":2"));
     epublint_report_free(r);
     r = epublint_validate_bytes(NULL, NULL, 1);
     CHECK(epublint_status(r) == EPUBLINT_FAILURE);

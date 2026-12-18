@@ -243,7 +243,8 @@ class Coverage {
     }
 
     void interrupt(Check check) {
-        if (at(check) == State::running) at(check) = State::partial;
+        // Deferred checks can discover that an earlier group missed a resource.
+        if (at(check) == State::running || at(check) == State::complete) at(check) = State::partial;
     }
 
     void finish(Check check) {

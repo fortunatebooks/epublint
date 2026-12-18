@@ -44,10 +44,12 @@ struct Control final : Visitor {
                 if (!ocf.mapping.empty() || a.get("media-type") != xhtml)
                     syntax("Only one XHTML rendition mapping document is allowed.");
                 auto href = resolve(*this, pos(), {}, required(a, "href"));
-                if (href.local())
+                if (href.local() && !href.path.empty())
                     ocf.mapping = std::move(href.path);
-                else
-                    err("RSC-006", "Rendition mapping must be local.", pos());
+                else {
+                    ocf.incomplete = true;
+                    err("RSC-006", "Rendition mapping must be a local file.", pos());
+                }
             }
             if (depth == 3 && name.is(ns_container, "rootfile")) {
                 unprefixed(a, "rootfile", "full-path", "media-type");
@@ -68,16 +70,15 @@ struct Control final : Visitor {
                             syntax("Invalid rendition media query.");
                     }
                 }
-                if (!ocf.roots.empty() && !selection) ocf.unqualified.push_back(pos());
-                if (a.get("media-type") != opf) return;
+                auto media = required(a, "media-type");
                 auto value = a.get("full-path");
                 if (!value.data()) {
-                    ocf.incomplete = true;
+                    ocf.missing_package = ocf.incomplete = true;
                     err("OPF-016", "Rootfile is missing full-path.", pos());
                     return;
                 }
                 if (trim(value).empty()) {
-                    ocf.incomplete = true;
+                    ocf.missing_package = ocf.incomplete = true;
                     err("OPF-017", "The package path cannot be empty.", pos());
                     return;
                 }
@@ -85,11 +86,18 @@ struct Control final : Visitor {
                     limit("Too many or oversized rootfiles.");
                 if (value.starts_with('/') || value.find("../") != View::npos ||
                     value.find('\\') != View::npos) {
-                    ocf.incomplete = true;
+                    ocf.missing_package = ocf.incomplete = true;
                     err("RSC-026", "Invalid package path.", pos());
+                } else if (trim(media).empty()) {
+                    ocf.missing_package = ocf.incomplete = true;
+                } else if (media != opf) {
+                    // EPUB 2 OCF can also describe a non-EPUB alternative.
+                    // Decide once the package version is known.
+                    if (!ocf.alternate) ocf.alternate = pos();
                 } else if (std::find(ocf.roots.begin(), ocf.roots.end(), value) != ocf.roots.end())
                     syntax("Duplicate package reference.");
                 else {
+                    if (!ocf.roots.empty() && !selection) ocf.unqualified.push_back(pos());
                     ocf.roots.emplace_back(value);
                     normalize_path(ocf.roots.back());
                 }
@@ -220,7 +228,7 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
     read(container_path, "container");
     read("META-INF/encryption.xml", "encryption");
     read("META-INF/signatures.xml", "signatures");
-    if (ocf.roots.size() > 1) {
+    if (ocf.roots.size() > 1 || !ocf.mapping.empty()) {
         auto metadata = [&](View path, bool map) {
             if (auto e = archive.find(path)) {
                 SharedMetadata doc({log, path}, ocf, map);
@@ -233,7 +241,7 @@ Container read_container(Archive& archive, Xml& xml, Log& log) {
                 Context{log, path}.err("RSC-007", "Missing mapping document.");
             }
         };
-        metadata("META-INF/metadata.xml", false);
+        if (ocf.roots.size() > 1) metadata("META-INF/metadata.xml", false);
         if (!ocf.mapping.empty()) metadata(ocf.mapping, true);
     }
     // A hash table's iteration order differs between standard libraries.

@@ -19,7 +19,6 @@ bool uuid(View s) {
 }
 
 bool media_syntax(View type) {
-    type = trim(type.substr(0, type.find(';')));
     auto slash = type.find('/');
     return slash && slash != View::npos && slash + 1 < type.size() &&
            type.find('/', slash + 1) == View::npos && type.find_first_of("\t\r\n ;") == View::npos;
@@ -346,19 +345,30 @@ struct PackageReader final : Visitor {
         else
             unprefixed(a, "item", "id", "href", "media-type", "fallback", "fallback-style",
                        "required-namespace", "required-modules");
-        auto key = trim(required(a, "id")), href = required(a, "href"), type = required(a, "media-type");
+        auto key = trim(required(a, "id")), href = required(a, "href");
+        // Codec parameters affect playback support, but never the choice
+        // of the parser, the cache key for that parser, or link semantics.
+        Item resource;
+        resource.type = lowercase(trim(required(a, "media-type")));
+        resource.supported = supported_media(resource.type);
+        if (auto semi = resource.type.find(';'); semi != std::string::npos)
+            resource.type.resize(trim(View(resource.type).substr(0, semi)).size());
+        const View type = resource.type;
         if (!media_syntax(type)) syntax("Invalid media-type.");
         if (!v3 && type == "text/html") warn("OPF-035", "Use application/xhtml+xml for XHTML.", pos());
         auto target = resolve(*this, pos(), path, href, v3);
         if (target.has_hash) err("OPF-091", "A manifest URL must not have a fragment.", pos());
-        if (target.scheme == Scheme::data) err("RSC-029", "A data URL cannot be a manifest entry.", pos());
+        if (target.scheme == Scheme::data) {
+            err("RSC-029", "A data URL cannot be a manifest entry.", pos());
+            target = Target{{}, {}, Scheme::invalid};
+        }
         if (target.path == path) err("OPF-099", "The package cannot list itself in the manifest.", pos());
+        if (target.path == "mimetype")
+            err("PKG-025", "The mimetype file cannot be a publication resource.", pos());
         if (target.path.starts_with("META-INF/"))
             err("PKG-025", "Move publication resources out of META-INF.", pos());
-        Item resource;
         resource.id = key;
         resource.path = std::move(target.path);
-        resource.type = lowercase(type);
         resource.remote = !target.local();
         resource.pos = pos();
         has_ncx |= type == ncx;
@@ -765,7 +775,7 @@ void PackageReader::finish() {
             if (r.next != missing) {
                 auto& target = items[r.next];
                 r.fallback_content = content_type(target.type) || target.fallback_content;
-                r.fallback_core = core_media(target.type) || target.fallback_core;
+                r.fallback_core = target.supported || target.fallback_core;
             }
             state[current] = 2;
         }

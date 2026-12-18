@@ -18,11 +18,12 @@ epublint_report* run(epublint_session* session, uint32_t flags, F make_input,
         auto result = std::make_unique<epublint_report>();
         try {
             result->loose_input = loose;
-            result->coverage.configure(loose != nullptr, (flags & EPUBLINT_ACCESSIBILITY) != 0);
-            if (flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY | EPUBLINT_DEPENDENCIES))
-                throw lint::Stop{"LINT-002", "Unsupported validation flags."};
+            const auto unknown =
+                flags & ~uint32_t(EPUBLINT_EXCERPTS | EPUBLINT_ACCESSIBILITY | EPUBLINT_DEPENDENCIES);
+            result->accessibility = !unknown && (flags & EPUBLINT_ACCESSIBILITY);
+            result->coverage.configure(loose != nullptr, result->accessibility);
+            if (unknown) throw lint::Stop{"LINT-002", "Unsupported validation flags."};
             result->excerpts = (flags & EPUBLINT_EXCERPTS) != 0;
-            result->accessibility = (flags & EPUBLINT_ACCESSIBILITY) != 0;
             if (flags & EPUBLINT_DEPENDENCIES)
                 result->dependencies = std::make_unique<lint::Dependencies>();
             auto source = make_input();

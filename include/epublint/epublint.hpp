@@ -2,6 +2,7 @@
 #include <epublint/epublint.h>
 #include <memory>
 #include <new>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -41,6 +42,17 @@ inline Report validate_resources(std::span<const epublint_resource> resources,
 
 inline bool complete(const Report& report) noexcept {
     return epublint_complete(report.get()) != 0;
+}
+
+inline std::string_view check_state(const Report& report, const char* name) noexcept {
+    auto state = epublint_check_state(report.get(), name);
+    return state ? state : "";
+}
+
+inline std::optional<epublint_totals> totals(const Report& report) noexcept {
+    epublint_totals counts{};
+    if (!epublint_get_totals(report.get(), &counts, sizeof counts)) return std::nullopt;
+    return counts;
 }
 
 inline std::string_view json(const Report& report) {
