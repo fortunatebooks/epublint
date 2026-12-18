@@ -79,6 +79,8 @@ footer .link { font-size: inherit; font-weight: 400; text-decoration: underline;
 .counts > div { display: flex; align-items: center; flex-direction: column; font-size: 14px; }
 .counts strong { font: 34px/1.2 var(--serif); }
 .filters { margin: 20px 0 16px; flex-wrap: wrap; }
+.language { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 14px; }
+.language select { border: 1px solid var(--line); border-radius: 9px; padding: 9px; color: var(--ink); font: inherit; background: white; }
 .filters [role=group] { flex-wrap: wrap; border: 1px solid var(--line); padding: 3px; display: inline-flex; border-radius: 10px; background: white; }
 .filters button { color: var(--muted); padding: 7px 14px; font-size: 14px; border-radius: 7px; }
 .filters button[aria-pressed=true] { background: var(--green); color: white; }

@@ -105,6 +105,10 @@ typedef struct epublint_detail {
 
 EPUBLINT_API int epublint_get_detail(const epublint_report* report, size_t index, epublint_detail* out,
                                      size_t out_size);
+/* Optional translated repair guidance for a diagnostic ID. Languages: de, es, fr.
+   Returns a static UTF-8 string, or NULL for an unsupported ID or language.
+   The technical finding, status and JSON are independent of this presentation. */
+EPUBLINT_API const char* epublint_advice(const char* code, const char* language);
 EPUBLINT_API uint32_t epublint_cache_hits(const epublint_report* report);
 EPUBLINT_API void epublint_report_free(epublint_report* report);
 

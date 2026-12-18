@@ -1,6 +1,13 @@
 "use strict";
 const id = name => document.getElementById(name);
 const filters = [...document.querySelectorAll("[data-filter]")];
+const advice = new Map();
+for (const [codes, tips] of @TIPS@) {
+    for (const code of codes.split(" ")) advice.set(code, tips);
+}
+const language = id("language");
+const preferred = navigator.language.split("-")[0];
+if (["de", "es", "fr"].includes(preferred)) language.value = preferred;
 let worker = null;
 let workerUrl = null;
 let reader = null;
@@ -109,10 +116,13 @@ function finding(items) {
         list.append(text("p", path, "location"));
         if (location.excerpt) list.append(text("pre", location.excerpt.replaceAll("\t", "    "), "excerpt"));
     }
-    if (item.help) {
-        const tip = text("p", item.help, "tip");
+    const translated = advice.get(item.ID)?.[language.value];
+    if (translated || item.help) {
+        const tip = text("p", translated || item.help, "tip");
+        if (translated) tip.lang = language.value;
         if (item.reference) {
             const link = text("a", "Read the rule ↗");
+            link.lang = "en";
             link.href = item.reference;
             link.target = "_blank";
             link.rel = "noreferrer";
@@ -216,6 +226,11 @@ id("help").onclick = () => id("about").showModal();
 id("licenses").onclick = () => id("notices").showModal();
 id("reset").onclick = id("cancel").onclick = () => reset();
 for (const button of filters) button.onclick = () => filter(button.dataset.filter);
+language.onchange = () => {
+    if (!report) return;
+    id("issues").replaceChildren(...cards(report.messages));
+    filter(severity);
+};
 id("search").oninput = () => filter(severity);
 id("save").onclick = () => {
     if (!report) return;

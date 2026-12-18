@@ -4,6 +4,7 @@ from base64 import b64encode
 from html import escape
 from io import BytesIO
 from pathlib import Path
+import json
 import re
 import sys
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED, ZIP_STORED
@@ -24,6 +25,15 @@ def example():
     return b64encode(out.getvalue()).decode("ascii")
 
 
+def advice():
+    rows = []
+    for line in (ROOT / "src/tips.inc").read_text(encoding="utf-8").splitlines():
+        if line.startswith("TIP("):
+            codes, de, es, fr = json.loads("[" + line[4:-1] + "]")
+            rows.append([codes, {"de": de, "es": es, "fr": fr}])
+    return json.dumps(rows, ensure_ascii=False, separators=(",", ":"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--module", type=Path, default=ROOT / "build-web/portable")
@@ -35,7 +45,7 @@ def main():
         "VERSION": version.group(1),
         "BOOKS": (WEB / "books.svg").read_text(encoding="utf-8").strip(),
         "STYLE": (WEB / "style.css").read_text(encoding="utf-8"),
-        "APP": (WEB / "app.js").read_text(encoding="utf-8").replace("@DEMO@", example()),
+        "APP": (WEB / "app.js").read_text(encoding="utf-8").replace("@DEMO@", example()).replace("@TIPS@", advice()),
         "WORKER": (WEB / "worker.js").read_text(encoding="utf-8"),
         "ENGINE": (args.module / "epublint-engine.js").read_text(encoding="utf-8"),
         "NOTICES": escape((args.module / "NOTICES.txt").read_text(encoding="utf-8")),

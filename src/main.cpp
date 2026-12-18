@@ -27,6 +27,7 @@ constexpr auto usage = R"(Usage: epublint [options] FILE.epub [FILE.epub ...]
   --dependencies Include local file relationships in the JSON report.
   --excerpts     Include short source lines (may expose book text in JSON).
   --accessibility  Also check accessibility markup and list questions for review.
+  --language LANG  Add repair suggestions in German (de), Spanish (es) or French (fr).
   --stats        Print time and reused resource count to standard error.
   --version      Print the version.
   --help         Show this help.
@@ -82,7 +83,7 @@ int error(const char* message) {
 
 struct Options {
     Strings files;
-    std::string json;
+    std::string json, language;
     uint32_t flags = 0;
     unsigned jobs = 1;
     bool quiet = false, incremental = false, stats = false, directory = false;
@@ -118,7 +119,12 @@ int parse(const Strings& args, Options& o) {
             o.stats = true;
         else if (a == "--incremental")
             o.incremental = true;
-        else if (a == "--json") {
+        else if (a == "--language") {
+            if (++i == args.size() || !o.language.empty() ||
+                (args[i] != "de" && args[i] != "es" && args[i] != "fr"))
+                return error("Expected one --language de, es or fr.");
+            o.language = args[i];
+        } else if (a == "--json") {
             if (++i == args.size() || args[i].empty() || !o.json.empty())
                 return error("Expected one --json PATH.");
             o.json = args[i];
@@ -242,6 +248,10 @@ int execute(const Strings& args) {
                         if (*f.path) stream << ' ' << safe(f.path);
                         if (f.line) stream << ':' << f.line << ':' << f.column;
                         stream << "  " << safe(f.message) << '\n';
+                        if (!opts.language.empty()) {
+                            if (auto tip = epublint_advice(f.code, opts.language.c_str()))
+                                stream << "    " << tip << '\n';
+                        }
                         epublint_detail detail{};
                         if (epublint_get_detail(report.get(), j, &detail, sizeof detail)) {
                             if (*detail.suggestion)

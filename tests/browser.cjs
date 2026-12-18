@@ -70,6 +70,13 @@ async function exercise() {
         assert.match(await page.textContent("#issues"), /RSC-012/);
         assert.match(await page.textContent("#issues .suggestion"), /start/);
         assert.equal(await page.locator("#issues .excerpt").count(), 0);
+        for (const [lang, word] of [["es", "después"], ["de", "Zieldokument"], ["fr", "identifiant"]]) {
+            await page.selectOption("#language", lang);
+            assert.equal(await page.getAttribute("#issues .tip", "lang"), lang);
+            assert.ok((await page.textContent("#issues .tip")).includes(word));
+        }
+        await page.selectOption("#language", "en");
+        assert.match(await page.textContent("#issues .tip"), /Check the part after/);
         assert.match(await page.getAttribute("#issues .tip a", "href"), /^https:\/\/html\.spec\.whatwg\.org\//);
         await screenshot("findings");
         await page.click('[data-filter="warnings"]');

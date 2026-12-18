@@ -20,7 +20,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)
 add_library(epublint_core OBJECT
-  src/api.cpp src/archive.cpp src/resources.cpp src/report.cpp src/guidance.cpp src/semantics.cpp src/url.cpp src/xml.cpp
+  src/api.cpp src/archive.cpp src/resources.cpp src/report.cpp src/guidance.cpp src/tips.cpp src/semantics.cpp src/url.cpp src/xml.cpp
   src/container.cpp src/metadata.cpp src/package.cpp src/content.cpp src/accessibility.cpp src/css.cpp src/publication.cpp)
 if(EPUBLINT_WINDOWED_INFLATE AND NOT EPUBLINT_SYSTEM_DEPS)
   include(cmake/WindowedInflate.cmake)
@@ -119,6 +119,10 @@ if(EPUBLINT_BUILD_TESTS)
     add_test(NAME archives COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/archives.py $<TARGET_FILE:epublint_cli>)
   endif()
   if(EPUBLINT_BUILD_SHARED)
+    if(EPUBLINT_BUILD_CLI)
+      add_test(NAME advice COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/advice.py
+        $<TARGET_FILE:epublint_shared> $<TARGET_FILE:epublint_cli>)
+    endif()
     add_test(NAME python_binding COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/python_binding.py $<TARGET_FILE:epublint_shared>)
     add_test(NAME session COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/session.py $<TARGET_FILE:epublint_shared>)
     if(EPUBLINT_BUILD_CLI)

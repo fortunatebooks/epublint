@@ -271,6 +271,8 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
                 : @"Accessibility checks included. Check contrast, reading order and descriptions by hand.";
         append(out, lead, font(13), quiet(), 14);
     }
+    NSString* preferred = NSLocale.preferredLanguages.firstObject;
+    NSString* language = [preferred componentsSeparatedByString:@"-"].firstObject;
     epublint_finding f{};
     for (size_t i = 0; epublint_get(_handle, i, &f); ++i) {
         bool warning = !strcmp(f.severity, "WARNING"), question = !strcmp(f.severity, "REVIEW");
@@ -287,7 +289,8 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
                 append(out, [NSString stringWithFormat:@"%@   %@", prefix, string(detail.suggestion)],
                        font(13, NSFontWeightMedium), teal(), 4);
             }
-            if (*detail.help) append(out, string(detail.help), font(13), quiet(), 4);
+            const char* tip = epublint_advice(f.code, language.UTF8String);
+            if (tip || *detail.help) append(out, string(tip ? tip : detail.help), font(13), quiet(), 4);
         }
         NSMutableString* where = [string(f.path) mutableCopy];
         if (f.line) [where appendFormat:@"   ·   line %u", f.line];
