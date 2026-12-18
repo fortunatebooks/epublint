@@ -56,9 +56,11 @@ A book with a link on every line used to cost us a lot of memory. [Version 0.8.0
 
 We [measured the difference](results-0.8.md) with generated chapters containing up to 500,001 links. We tested damaged archives, too, including a case where a broken ZIP prevented us from reading the last part of a chapter.
 
-## 0.9 — Settle the integration contract
+## 0.9 — Settle the integration contract · Released
 
-Give applications a way to tell which checks ran and whether they finished. Publish the JSON schema, exercise the C ABI with existing clients and document how an integration can handle a newer validator.
+An editor needs to know when a check couldn’t finish. An encrypted chapter is a good example. The rest of the book might pass, but a green tick would give the author the wrong impression.
+
+[Version 0.9.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.9.0) reports which checks finished, including when there are more findings than we can show. Read the [report guide](report.md) or see [what happened when we gave six old programs the new library](results-0.9.md).
 
 ## 1.0 — A release people can depend on
 
