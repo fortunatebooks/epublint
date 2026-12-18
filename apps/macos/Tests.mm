@@ -23,6 +23,18 @@
 @implementation TestDrop
 @end
 
+// Capture validation notices without showing a modal sheet in tests.
+@interface TestWindow : ELWindow
+@property(copy) NSString* notice;
+@end
+@implementation TestWindow
+
+- (void)notice:(NSString*)message detail:(NSString*)detail {
+    _notice = message;
+}
+
+@end
+
 static void snapshot(ELWindow* page, NSString* key) {
     [page layoutSubtreeIfNeeded];
     NSString* dir = NSProcessInfo.processInfo.environment[@"EPUBLINT_GUI_SNAPSHOTS"];
@@ -106,7 +118,7 @@ int main(int argc, char** argv) {
                                                        styleMask:NSWindowStyleMaskBorderless
                                                          backing:NSBackingStoreBuffered
                                                            defer:NO];
-        ELWindow* page = [[ELWindow alloc] initWithFrame:size art:art];
+        TestWindow* page = [[TestWindow alloc] initWithFrame:size art:art];
         window.contentView = page;
         window.appearance = [NSAppearance appearanceNamed:NSAppearanceNameAqua];
         REQUIRE(page.screen == ELStart);
@@ -132,6 +144,10 @@ int main(int argc, char** argv) {
           return [page draggingEntered:(id)drop];
         };
         REQUIRE(load(@"A Small Book.txt") == NSDragOperationNone);
+        REQUIRE(load(@"Unpacked.epub") == NSDragOperationCopy);
+        REQUIRE(![page performDragOperation:(id)drop]);
+        REQUIRE([page.notice containsString:@"folder"]);
+        REQUIRE(page.screen == ELStart);
         REQUIRE(load(@"The Paper Lantern.epub") == NSDragOperationCopy);
         REQUIRE([page performDragOperation:(id)drop]);
         REQUIRE(page.screen == ELWorking);
@@ -141,6 +157,10 @@ int main(int argc, char** argv) {
         REQUIRE([page.reportText containsString:@"RSC-012"] && [page.reportText containsString:@"start"]);
         NSDictionary* report = [NSJSONSerialization JSONObjectWithData:page.reportJSON options:0 error:nil];
         REQUIRE([report[@"checker"][@"nError"] integerValue] == 1);
+        [page selectAll:nil];
+        REQUIRE([window.firstResponder isKindOfClass:NSTextView.class]);
+        REQUIRE(((NSTextView*)window.firstResponder).selectedRange.length > 0);
+        [(NSTextView*)window.firstResponder setSelectedRange:NSMakeRange(0, 0)];
         snapshot(page, @"broken");
         REQUIRE(load(@"A Small Book.epub") == NSDragOperationCopy);
         REQUIRE([page performDragOperation:(id)drop]);

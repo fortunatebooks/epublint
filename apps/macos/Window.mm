@@ -515,6 +515,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)item {
+    if (item.action == @selector(selectAll:)) return _screen == ELResults && _text.string.length;
     if (item.action == @selector(choose:)) return self.screen != ELWorking;
     if (item.action == @selector(startOver:)) return self.screen == ELResults;
     return self.screen == ELResults && _result.handle;
@@ -546,8 +547,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 
 - (BOOL)acceptsBooks:(NSArray<NSURL*>*)urls {
     NSURL* url = urls.firstObject;
-    return urls.count == 1 && url.isFileURL && !url.hasDirectoryPath &&
-           [url.pathExtension.lowercaseString isEqualToString:@"epub"];
+    return urls.count == 1 && url.isFileURL && [url.pathExtension.lowercaseString isEqualToString:@"epub"];
 }
 
 - (BOOL)openURLs:(NSArray<NSURL*>*)urls {
@@ -560,6 +560,11 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
         return NO;
     }
     NSURL* url = urls.firstObject;
+    if (url.hasDirectoryPath) {
+        [self notice:@"This EPUB is a folder"
+              detail:@"Export your book as a single EPUB file, then drop that file here."];
+        return NO;
+    }
     _result = nil;
     _screen = ELWorking;
     BOOL audit = _audit.state == NSControlStateValueOn;
@@ -579,6 +584,9 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
       @autoreleasepool {
           ELReport* report = [[ELReport alloc] initWithURL:url audit:audit];
+          // Formatting a long report can cost more than the validation.
+          // Only installing its finished contents needs the window thread.
+          NSAttributedString* findings = audit || epublint_count(report.handle) ? report.findings : nil;
           dispatch_async(dispatch_get_main_queue(), ^{
             self->_result = report;
             self->_name.stringValue = name;
@@ -588,9 +596,9 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
             self->_statusIcon.image = [NSImage imageWithSystemSymbolName:report.symbol
                                                 accessibilityDescription:nil];
             self->_statusIcon.contentTintColor = report.tone;
-            if (audit || epublint_count(report.handle)) {
+            if (findings.length) {
                 [self prepareFindings];
-                [self->_text.textStorage setAttributedString:report.findings];
+                [self->_text.textStorage setAttributedString:findings];
                 [self->_text setSelectedRange:NSMakeRange(0, 0)];
                 [self->_text scrollRangeToVisible:NSMakeRange(0, 0)];
             } else if (self->_text.string.length) {
@@ -640,6 +648,17 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
     return [NSString stringWithFormat:@"EPUBLint %s  ·  %@\n%@\n%@\n\n%@", epublint_version(),
                                       _name.stringValue, _result.verdict, _result.summary,
                                       _text ? _text.string : @""];
+}
+
+- (void)copy:(id)sender {
+    [self copyReport:sender];
+}
+
+- (void)selectAll:(id)sender {
+    if (_screen == ELResults && _text.string.length) {
+        [self.window makeFirstResponder:_text];
+        [_text selectAll:sender];
+    }
 }
 
 - (void)copyReport:(id)sender {

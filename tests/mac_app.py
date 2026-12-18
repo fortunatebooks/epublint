@@ -10,6 +10,7 @@ from a11y_samples import sample
 
 with TemporaryDirectory() as folder:
     root = Path(folder)
+    (root / "Unpacked.epub").mkdir()
     (root / "A Small Book.epub").write_bytes(pack(book()))
     (root / "The Paper Lantern.epub").write_bytes(pack(changed(book(), NAV, "#start", "#strat")))
     (root / "Access.epub").write_bytes(pack(sample('<h1>One</h1><img src="../dot.png"/>')))

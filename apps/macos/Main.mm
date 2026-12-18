@@ -70,6 +70,9 @@
 }
 
 - (void)application:(NSApplication*)app openURLs:(NSArray<NSURL*>*)urls {
+    // A new request from Finder supersedes a pending file picker. A
+    // cancelled save panel cannot accidentally write the next book’s report.
+    if (_window.attachedSheet) [_window endSheet:_window.attachedSheet returnCode:NSModalResponseCancel];
     [_window makeKeyAndOrderFront:nil];
     [_page openURLs:urls];
 }
