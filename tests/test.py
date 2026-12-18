@@ -218,6 +218,18 @@ class CliTest(unittest.TestCase):
                 self.assertEqual((where["path"], where["line"]), (path, expected_line))
                 self.assertGreater(where["column"], 0)
 
+    def test_css_limit_at_token(self):
+        long_url = 'x' * 8193
+        rule = f'.a {{ background: url("{long_url}"); }}'
+        inline = page('<p id="start"/>', head=f'<style>\n{rule}\n\n</style>')
+        for path, value, line, column in [
+                (STYLE, '\n' + rule, 2, rule.index("url") + 1),
+                (STYLE, f'\n@import "{long_url}";', 2, 9),
+                (CHAPTER, inline, 3, rule.index("url") + 1)]:
+            with self.subTest(path=path, line=line, column=column):
+                issue = self.check({**book(), path: value}, "LINT-001")
+                self.assertEqual(issue["locations"], [{"path": path, "line": line, "column": column}])
+
     def test_multiline_limit_points_to_opener(self):
         attrs = ' '.join(f'data-a{i}=""' for i in range(257))
         chapter = page('<p\n' + attrs + '\n/>')

@@ -76,6 +76,17 @@ class Css : public Context {
 
     void syntax(View message, Pos p) { err("CSS-008", message, p); }
 
+    // A CSS token can hit a work or length limit while building the shared
+    // document index. The XML parser may already be at </style> by then.
+    template <class Record> void record(Pos token, Record add) {
+        try {
+            add();
+        } catch (Stop& stop) {
+            stop.locate(path, token);
+            throw;
+        }
+    }
+
     void escape(std::string& out) {
         if (!peek()) {
             syntax("Incomplete escape.", at);
@@ -161,7 +172,7 @@ class Css : public Context {
         if (value.empty())
             err("CSS-002", "Empty CSS URL.", p);
         else if (!value.starts_with('#') && role != Role::other)
-            doc.ref(value, p, role);
+            record(p, [&] { doc.ref(value, p, role); });
     }
 
   public:
@@ -248,7 +259,7 @@ class Css : public Context {
                     if (str.empty())
                         err("CSS-002", "Empty @import.", p);
                     else
-                        doc.ref(str, p, Role::import);
+                        record(p, [&] { doc.ref(str, p, Role::import); });
                     importing = false;
                 }
             } else if (identifier(c) || c == '@' || c == '.' || c == '\\') {
@@ -271,7 +282,8 @@ class Css : public Context {
                      (c == '-' && (word.size() == 1 || digit(word[1])))))
                     bad_name = true;
                 if (c == '.' && word.size() > 1 && !digit(word[1]) && !stack[depth].declarations) {
-                    if (doc.classes.emplace(word.substr(1)).second) doc.cost.charge(word.size());
+                    if (doc.classes.emplace(word.substr(1)).second)
+                        record(p, [&] { doc.cost.charge(word.size()); });
                 }
                 if (peek() == '(' && ieq(word, "url")) {
                     url(p, ieq(first, "@namespace") ? Role::other

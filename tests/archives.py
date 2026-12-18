@@ -97,10 +97,12 @@ class ArchiveTest(unittest.TestCase):
         large = zip64_directory(original)
         end64 = large.rindex(b"PK\x06\x06")
         bad_count = replace_int(replace_int(large, end64 + 24, "Q", 65536), end64 + 32, "Q", 65536)
+        # Only the classic count is saturated, offsets and sizes are real.
+        count_only = bad_count[:-10] + original[-10:]
         bad_length = replace_int(original, end + 12, "I", 16 * 1024**2 + 1)
         central = original.index(b"PK\x01\x02")
         too_big = replace_int(original, central + 24, "I", 256 * 1024**2 + 1)
-        for r in self.reports([bad_count, bad_length, too_big]):
+        for r in self.reports([bad_count, count_only, bad_length, too_big]):
             self.assertEqual([m["ID"] for m in r["messages"]], ["LINT-001"])
         # ZIP64 records are also allowed without classic sentinel fields.
         optional = large[:-14] + original[-14:]

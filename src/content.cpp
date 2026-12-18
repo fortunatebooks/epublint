@@ -856,6 +856,7 @@ struct DocumentReader final : Visitor {
         if (time_depth && time_text.size() <= max_token)
             time_text.append(s.substr(0, max_token + 1 - time_text.size()));
         if (styles) {
+            if (style.empty() && !s.empty()) style_at = pos();
             if (style.size() + s.size() > 4 * MiB) limit("Embedded CSS exceeds 4 MiB.");
             style += s;
             return;

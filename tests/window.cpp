@@ -119,6 +119,11 @@ int main() {
         data[i] = static_cast<unsigned char>(i % 31 == 0 ? 3 : rng() % 240);
     exercise(decoder.get(), data, 6, Z_HUFFMAN_ONLY);
     exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);
+    // Frequent pairs of a short code can take eight bits together. Those
+    // table entries must never be consumed as single eight-bit literals.
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = static_cast<unsigned char>(i % 32 < 2 ? 3 : rng() % 240);
+    exercise(decoder.get(), data, 6, Z_HUFFMAN_ONLY);
     // A fixed block with a mix of single-byte and nine-bit literals, then
     // a copy of the preceding window that needs back-references.
     for (size_t i = 0; i < data.size(); ++i)
