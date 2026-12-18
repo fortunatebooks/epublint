@@ -104,7 +104,7 @@ def main():
         parser.error(str(error))
     groups = results(books[args.first - 1:last], TOOLS, 1, None)
     for scope, heading in [("all", "All inputs"), ("same_verdict", "All three agreed"),
-                           ("all_exit_zero", "All three accepted")]:
+                           ("all_exit_zero", "All three returned zero")]:
         stats = groups[scope]
         print(f"### {heading} ({stats['books']})\n")
         print(table(stats), end="\n\n")
