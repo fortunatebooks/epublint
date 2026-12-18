@@ -18,6 +18,14 @@ The browser version checks one book at a time, up to 256 MiB.
 
 [![The offline validator with a file picker and a built-in example](docs/browser-start.png)](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html)
 
+### A tiny Mac app
+
+Drag a book into [EPUBLint for Mac](docs/mac.md) or press **⌘O**. The window
+shows the result, where each problem occurs and what you can do about it.
+You can copy the report or save it for your editor.
+
+[<img src="docs/mac-start.png" alt="The Mac window with its drop area and optional accessibility check" width="480">](docs/mac.md)
+
 ## Native downloads
 
 Choose your computer below, extract the archive, then open a terminal

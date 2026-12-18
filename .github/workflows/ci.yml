@@ -17,7 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEPUBLINT_BUILD_EXAMPLES=ON
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DEPUBLINT_BUILD_EXAMPLES=ON -DEPUBLINT_BUILD_MAC_APP=${{ runner.os == 'macOS' && 'ON' || 'OFF' }}
       - name: Build CLI, libraries and examples
         run: cmake --build build --config Release --parallel 2
       - name: Run synthetic tests

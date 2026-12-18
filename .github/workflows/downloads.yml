@@ -48,7 +48,7 @@ jobs:
               set -- -DCMAKE_C_COMPILER=gcc-12 -DCMAKE_CXX_COMPILER=g++-12
               ;;
             macOS)
-              set -- '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+              set -- '-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64' -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 -DEPUBLINT_BUILD_MAC_APP=ON
               ;;
             Windows)
               arch=x64

@@ -33,6 +33,7 @@ def main():
     page = (WEB / "index.html").read_text(encoding="utf-8")
     fields = {
         "VERSION": version.group(1),
+        "BOOKS": (WEB / "books.svg").read_text(encoding="utf-8").strip(),
         "STYLE": (WEB / "style.css").read_text(encoding="utf-8"),
         "APP": (WEB / "app.js").read_text(encoding="utf-8").replace("@DEMO@", example()),
         "WORKER": (WEB / "worker.js").read_text(encoding="utf-8"),
