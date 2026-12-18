@@ -13,13 +13,14 @@ We chose the [MIT licence](LICENSE), a more permissive option than
 [epubveri’s AGPL](https://github.com/veripublica/epubveri/blob/main/LICENSING.md),
 so developers can ship EPUBLint in both open-source and proprietary apps.
 
-**Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
+[Compare all three validators](#measured-results) · **Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
 
 ## Check your first book
 
 **[Download EPUBLint for your browser](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html)**
 and open the saved HTML file. Drop an EPUB onto the page or choose
 **Try a sample with a broken link**. No installation or upload is needed.
+You can save the results as a text file to share with an editor.
 The browser version checks one book at a time, up to 256 MiB.
 
 [![The offline validator with a file picker and a built-in example](docs/browser-start.png)](https://github.com/fortunatebooks/epublint/releases/latest/download/epublint.html)
@@ -70,35 +71,38 @@ See the [development roadmap](docs/roadmap.md) for planned checks and release pr
 
 ## Measured results
 
-[Release measurements](docs/release-results.md) cover speed, memory and diagnostic
-agreement. We also [investigated the disagreements](docs/results-0.7.md)
-and tried 47 more public books from DAISY and Readium. Our [large chapter
-tests](docs/results-0.8.md) show what happens when an EPUB hits a limit.
-The table below captures the 0.2 baseline.
+### 100 local books
 
-EPUBLint 0.2 caught **37 more defects** than 0.1 in our [84 paired tests](tests/mutations.py).
-Both versions accepted every valid example. The new checks cover cases such
-as a table caption outside a table, a fraction with three operands and a
-misspelled layout override.
+We picked 100 of 653 local books at random before timing them. EPUBLint
+was **faster and used less peak memory on all 100** against both other tools.
+That includes the 84 books where all three agreed on the verdict.
 
-EPUBLint agreed with EPUBCheck 5.4.0 on **687 of 687** whole-book verdicts
-from the EPUBCheck and W3C repositories and **44 of 45** IDPF samples.
-Across all 732 inputs the two tools reported the same diagnostic IDs and
-severities on 713 and the same counts on 700.
+| Metric | EPUBLint 1.0.0 | EPUBCheck 5.4.0 | epubveri 0.58.0 |
+| --- | ---: | ---: | ---: |
+| Median time | 8.03 ms | 2,419.27 ms | 34.36 ms |
+| p95 time | 20.30 ms | 3,130.98 ms | 154.81 ms |
+| Median peak RSS | 3.23 MiB | 258.05 MiB | 11.44 MiB |
+| p95 peak RSS | 5.44 MiB | 331.83 MiB | 22.14 MiB |
 
-We ran both native CLIs in fresh processes three times per book on an Apple M2.
-The table shows medians across the books in each group.
+We used an Apple M2 with 8 GB of RAM. Each tool ran three times per book
+in a fresh process, including startup and JSON output. We took each book’s
+median first. The p95 row shows the value at the 95th percentile across
+books. Peak RSS measures the whole process, including Java for EPUBCheck.
+We publish only aggregate results for local books.
 
-| Inputs | EPUBLint time | epubveri 0.58.0 time | EPUBLint peak RSS | epubveri peak RSS |
-| --- | ---: | ---: | ---: | ---: |
-| 687 EPUBCheck and W3C inputs | 2.29 ms | 6.42 ms | 1.97 MiB | 6.66 MiB |
-| 45 IDPF samples | 7.43 ms | 16.77 ms | 3.17 MiB | 10.48 MiB |
+### Public test publications
 
-EPUBLint was faster on **712 of 732** inputs and used less peak memory
-on all 732. The tools differ in rule coverage. See the [0.2 results](docs/results-0.2.md)
-for the differences, a separate check on eight books and instructions for
-repeating the measurements. The [0.1 results](docs/results.md) include
-our original benchmarks on 654 additional books and repeated chapter edits.
+In a separate run on 732 inputs from EPUBCheck, W3C and IDPF, the
+median library call took **0.197 ms** for EPUBLint and **5.775 ms** for
+EPUBCheck after 20 warmup calls. We measured one pass through the books
+with each library on the M2. This excludes process startup and JSON output.
+
+The two tools agreed on **731 of 732** verdicts. The one disagreement came
+from [invalid UTF-8 in a CSS comment](docs/results-0.7.md#the-stylesheet-with-a-bad-byte).
+They reported the same diagnostic IDs and severities on 710 books and the
+same counts on 705. The tools implement different sets of rules.
+[Compare releases](docs/release-results.md) or see the
+[large chapter tests](docs/results-0.8.md).
 
 ## Build from source
 
