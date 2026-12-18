@@ -12,8 +12,10 @@ function view(input) {
     return bytes;
 }
 
+const bits = new Map([["excerpts", 1], ["accessibility", 2], ["dependencies", 4]]);
 function flagsFor(options) {
-    const bits = new Map([["excerpts", 1], ["accessibility", 2], ["dependencies", 4]]);
+    if (!options || typeof options !== "object" || Array.isArray(options))
+        throw new TypeError("Pass a validation options object.");
     let flags = 0;
     for (const [key, value] of Object.entries(options)) {
         if (!bits.has(key) || typeof value !== "boolean") throw new TypeError("Unknown or non-boolean option.");
@@ -22,8 +24,7 @@ function flagsFor(options) {
     return flags;
 }
 
-async function createValidator() {
-    let engine = await createEngine();
+function openSession(engine) {
     const session = engine._epublint_session_new();
     if (!session) throw new Error("Could not create an EPUBLint session.");
 
@@ -69,12 +70,29 @@ async function createValidator() {
     };
 }
 
+async function createValidator() {
+    return openSession(await createEngine());
+}
+
+// Each one-shot call still gets a fresh session. Share the WebAssembly
+// runtime for small books so a loop doesn't have to decode it each time.
+// A large book should not leave a large high-water mark on the process.
+let runtime;
 async function validate(input, options) {
-    const checker = await createValidator();
+    const pending = runtime ??= createEngine();
+    let keep = false;
     try {
-        return checker.validate(input, options);
+        const engine = await pending;
+        const checker = openSession(engine);
+        try {
+            const result = checker.validate(input, options);
+            keep = engine.HEAPU8.byteLength <= 32 * 1024 * 1024;
+            return result;
+        } finally {
+            checker.close();
+        }
     } finally {
-        checker.close();
+        if (!keep && runtime === pending) runtime = undefined;
     }
 }
 

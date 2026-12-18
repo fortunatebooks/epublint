@@ -30,7 +30,8 @@ of all internal names to bytes or text. Check the exported ZIP separately.
 
 `result.report` holds the full JSON report. Status 0 means the checks
 passed, 1 means errors were found, 2 means the tool could not run the
-check. Treat fatal findings as an incomplete check. Only request
+check. Treat fatal findings as an incomplete check. Options take Python
+booleans (`True` or `False`). Only request
 `excerpts=True` when it is safe to include text from the book in the report.
 
 If building from source, put `bindings/python` on your Python path and use

@@ -65,9 +65,10 @@ and run `python3 tools/package_js.py`. It packs only the named files, installs
 the Node archive offline, tests the Action and runs the VS Code extension
 with its real worker in a test host. Also install the VSIX into an empty profile.
 
-Before tagging, update [the Action pin](../integrations/action/release.json)
-with the version and SHA-256 of `epublint-node.tgz`. Verify a fresh build of
-the final commit has the same digest. Run **Check the published Action**
+When the engine or Node package changes, review it and run
+`python3 tools/package_js.py --update-pin` to record the version and SHA-256
+of `epublint-node.tgz` in [the Action pin](../integrations/action/release.json).
+The default command verifies the pin on a fresh build of the final commit. Run **Check the published Action**
 on the tag after the release goes live.
 
 ## Distribution files

@@ -40,6 +40,11 @@ def wheel(output, library, platform, version):
     dist = f"epublint-{version}.dist-info"
     tag = "py3-none-" + TAGS[platform]
     package = output / f"epublint-{version}-{tag}.whl"
+    if platform.startswith("windows"):
+        # /MT is part of the Windows build contract. A Python installation
+        # on a clean machine may not have the MSVC C++ runtime.
+        if re.search(rb"(?i)(?:msvcp|vcruntime|concrt|vcomp)\d+[^\0/]*?\.dll", library.read_bytes()):
+            raise RuntimeError("Expected a statically linked MSVC runtime")
     if platform.startswith("linux"):
         check_linux(library)
     name = ("epublint.dll" if platform.startswith("windows") else

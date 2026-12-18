@@ -40,9 +40,17 @@ def check(exe, library, sample, version):
         if failure.returncode != 1 or not json.loads(failure.stdout)["checker"]["nFatal"]:
             raise RuntimeError("The packaged executable accepted a broken archive")
         # Loading this in a child lets Windows release the DLL before cleanup.
-        subprocess.run([sys.executable, "-c",
-                        "import sys,ctypes; lib=ctypes.CDLL(sys.argv[1]); "
-                        "sys.exit(0 if lib.epublint_abi_version()==1 else 1)", str(library)], check=True)
+        probe = """
+import ctypes, sys
+lib = ctypes.CDLL(sys.argv[1])
+lib.epublint_version.restype = ctypes.c_char_p
+lib.epublint_advice.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+lib.epublint_advice.restype = ctypes.c_char_p
+if (lib.epublint_abi_version() != 1 or lib.epublint_version().decode() != sys.argv[2]
+        or not lib.epublint_advice(b"RSC-012", b"es")):
+    raise SystemExit("Packaged library and CLI do not match")
+"""
+        subprocess.run([sys.executable, "-c", probe, str(library), version], check=True)
 
 
 def assemble(stage, dest, platform):

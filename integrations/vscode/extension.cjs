@@ -45,7 +45,10 @@ function activate(context) {
             uri = files?.[0];
         }
         if (!uri || busy) return;
-        if (uri.scheme !== "file" || path.extname(uri.fsPath).toLowerCase() !== ".epub")
+        // A file URI may still name a remote share. Reject both URI hosts
+        // and UNC paths before constructing the worker or reading any file.
+        if (uri.scheme !== "file" || uri.authority || /^[\\/]{2}/.test(uri.fsPath) ||
+            path.extname(uri.fsPath).toLowerCase() !== ".epub")
             return vscode.window.showErrorMessage("Choose one local EPUB file.");
         busy = true;
         try {

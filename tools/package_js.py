@@ -98,6 +98,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "out")
     parser.add_argument("--build", type=Path, default=ROOT / "build-web")
+    parser.add_argument("--update-pin", action="store_true",
+                        help="Update the GitHub Action lock after reviewing a new engine")
     args = parser.parse_args()
     version = re.search(r"project\(epublint VERSION ([0-9.]+) ", (ROOT / "CMakeLists.txt").read_text())[1]
     portable = args.build / "portable"
@@ -111,7 +113,12 @@ def main():
     with archive.open("wb") as f:
         npm(f, version, files)
     vsix(extension, version, files)
-    print(f"Node package {version} SHA-256", hashlib.sha256(archive.read_bytes()).hexdigest())
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    print(f"Node package {version} SHA-256", digest)
+    pin = ROOT / "integrations/action/release.json"
+    expected = {"version": version, "sha256": digest}
+    if not args.update_pin and json.loads(pin.read_text()) != expected:
+        raise SystemExit("The GitHub Action does not pin this Node archive. Review and run with --update-pin.")
     with tempfile.TemporaryDirectory() as tmp:
         target = Path(tmp)
         subprocess.run([shutil.which("npm") or "npm", "install", "--offline", "--no-fund",
@@ -119,10 +126,12 @@ def main():
                        cwd=target, check=True)
         subprocess.run(["node", ROOT / "tests/node.cjs", target / "node_modules/epublint",
                         args.build, version], check=True)
-        subprocess.run(["node", ROOT / "tests/action.cjs", archive, args.build, version], check=True)
+        subprocess.run(["node", ROOT / "tests/action.cjs", archive, args.build, version, digest], check=True)
         with ZipFile(extension) as z:
             z.extractall(target)
         subprocess.run(["node", ROOT / "tests/vscode.cjs", target / "extension", args.build], check=True)
+    if args.update_pin:
+        pin.write_bytes(encode(expected))
 
 
 if __name__ == "__main__":

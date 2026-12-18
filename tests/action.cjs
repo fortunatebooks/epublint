@@ -1,6 +1,5 @@
 "use strict";
 const assert = require("node:assert/strict");
-const crypto = require("node:crypto");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -8,7 +7,7 @@ const { check, run } = require("../integrations/action/main.cjs");
 
 async function test(tmp) {
     const bytes = fs.readFileSync(process.argv[2]);
-    const pin = { version: process.argv[4], sha256: crypto.createHash("sha256").update(bytes).digest("hex") };
+    const pin = { version: process.argv[4], sha256: process.argv[5] };
     global.fetch = async url => {
         assert.equal(url, "https://github.com/fortunatebooks/epublint/releases/download/v" +
             pin.version + "/epublint-node.tgz");

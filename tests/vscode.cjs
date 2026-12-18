@@ -43,8 +43,13 @@ async function run() {
     assert.match(error, /incomplete/);
     await check(file("missing"));
     assert.match(error, /Could not check/);
-    await check({ scheme: "https" });
-    assert.match(error, /local EPUB/);
+    for (const uri of [{ scheme: "https" }, { ...file("valid"), authority: "host" },
+                       { scheme: "file", fsPath: "\\\\host\\share\\book.epub" },
+                       { scheme: "file", fsPath: "//host/share/book.epub" }]) {
+        error = "";
+        await check(uri);
+        assert.match(error, /local EPUB/);
+    }
     const pending = check(file("valid"));
     onCancel();
     await pending;

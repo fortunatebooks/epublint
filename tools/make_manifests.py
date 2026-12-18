@@ -105,7 +105,7 @@ end
   desc "Drag-and-drop EPUB validator"
   homepage "{PROJECT}"
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "EPUBLint.app"
 

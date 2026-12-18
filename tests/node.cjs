@@ -11,6 +11,11 @@ async function run() {
     assert.equal(first.status, 0);
     assert.equal(first.report.checker.checkerVersion, "EPUBLint " + process.argv[4]);
     assert.deepEqual(first.report.messages, []);
+    const concurrent = await Promise.all([validate(archive), validate(fixture("invalid")), validate(archive)]);
+    assert.deepEqual(concurrent.map(item => item.status), [0, 1, 0]);
+    assert.deepEqual(concurrent.map(item => item.cacheHits), [0, 0, 0]);
+    await assert.rejects(validate(archive, "false"), TypeError);
+    assert.equal((await validate(archive)).valid, true);
     const checker = await createValidator();
     const padded = Buffer.concat([Buffer.from([0]), archive, Buffer.from([0])]);
     assert.equal(checker.validate(padded.subarray(1, -1)).valid, true);

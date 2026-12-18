@@ -18,6 +18,8 @@ class Result:
     report: dict
     cache_hits: int
 
+    __hash__ = None  # report is mutable JSON data
+
     @property
     def valid(self):
         return self.status == 0
@@ -94,6 +96,12 @@ class Validator:
             raise MemoryError("Could not create an EPUBLint session")
         self._release = _weakref.finalize(self, lib.epublint_session_free, self._session)
 
+    def __copy__(self):
+        raise TypeError("Create a new Validator for a separate session")
+
+    def __deepcopy__(self, memo):
+        return self.__copy__()
+
     def _check_open(self):
         if not self._release.alive:
             raise RuntimeError("The EPUBLint session has been closed")
@@ -115,7 +123,9 @@ class Validator:
             self._lib.epublint_session_reset(self._session)
 
     def _run(self, fn, *args, accessibility=False, dependencies=False, excerpts=False):
-        flags = int(bool(excerpts)) | (bool(accessibility) << 1) | (bool(dependencies) << 2)
+        if any(type(value) is not bool for value in (excerpts, accessibility, dependencies)):
+            raise TypeError("excerpts, accessibility and dependencies must be booleans")
+        flags = int(excerpts) | (accessibility << 1) | (dependencies << 2)
         lib = self._lib
         with self._lock:
             self._check_open()
