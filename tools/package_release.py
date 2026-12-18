@@ -75,7 +75,7 @@ def assemble(stage, dest, platform):
             (library.parent / soname(suffix)).symlink_to(library.name)
         if apple:
             for binary in (dest / cli, library):
-                subprocess.run(["lipo", "-verify_arch", "arm64", "x86_64", str(binary)], check=True)
+                subprocess.run(["lipo", str(binary), "-verify_arch", "arm64", "x86_64"], check=True)
 
     sample = dest / "sample.epub"
     sample.write_bytes(pack(book()))

@@ -28,14 +28,14 @@ The table shows medians across the books in each group.
 
 | Inputs | EPUBLint time | epubveri 0.58.0 time | EPUBLint peak RSS | epubveri peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| 687 EPUBCheck and W3C inputs | 2.66 ms | 7.12 ms | 1.92 MiB | 6.66 MiB |
-| 45 IDPF samples | 7.89 ms | 18.59 ms | 3.06 MiB | 10.53 MiB |
-| 654 additional local EPUBs | 7.00 ms | 30.28 ms | 2.85 MiB | 10.98 MiB |
+| 687 EPUBCheck and W3C inputs | 2.10 ms | 5.84 ms | 1.95 MiB | 6.66 MiB |
+| 45 IDPF samples | 6.14 ms | 16.56 ms | 3.14 MiB | 10.45 MiB |
+| 654 additional local EPUBs | 6.47 ms | 28.44 ms | 2.88 MiB | 10.95 MiB |
 
-EPUBLint was faster on **1,354 of 1,386** inputs and used less peak memory
+EPUBLint was faster on **1,364 of 1,386** inputs and used less peak memory
 on all 1,386 in this run. The tools differ in rule coverage. In an in-memory
 editing test, changing one chapter in a generated 100-chapter book took
-**0.345 ms** with a session and **6.74 ms** with a fresh check.
+**0.312 ms** with a session and **6.41 ms** with a fresh check.
 
 See [results and reproduction instructions](docs/results.md) for the
 source snapshots, methodology, exceptions and single-chapter edit timings.

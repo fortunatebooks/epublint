@@ -1,7 +1,7 @@
 # Validation and performance results
 
-Measured on 17 December 2026 with a Release build of [EPUBLint 0.1.0 at
-`e8a6f5e`](https://github.com/fortunatebooks/epublint/commit/e8a6f5e6be5a836eb4eeb0b7ac39ecdf0e4ddbbc), link-time
+Measured on 18 December 2026 with a Release build of [EPUBLint 0.1.0 at
+`a514b4a`](https://github.com/fortunatebooks/epublint/commit/a514b4a4f893ee1626117bdb7e1527e41a355f20), link-time
 optimization enabled, Apple Clang 21, Apple M2, 8 GB RAM and macOS 26.5.2.
 These are development measurements. We used the inputs to find and fix bugs.
 They cannot estimate accuracy on unseen books.
@@ -49,30 +49,58 @@ The OS file cache was left enabled.
 
 | Inputs | Books | Median ms | p95 ms | Median peak MiB | p95 peak MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| EPUBCheck and W3C | 687 | 2.657 / 7.121 | 5.427 / 11.247 | 1.922 / 6.656 | 2.484 / 8.094 |
-| EPUBCheck and W3C, same verdict | 667 | 2.654 / 7.121 | 5.640 / 11.280 | 1.922 / 6.656 | 2.484 / 8.109 |
-| EPUBCheck and W3C, both accepted | 407 | 2.693 / 7.601 | 11.723 / 11.662 | 1.922 / 6.688 | 2.500 / 10.703 |
-| IDPF | 45 | 7.891 / 18.587 | 81.754 / 328.848 | 3.062 / 10.531 | 6.828 / 38.938 |
-| IDPF, both accepted | 40 | 6.687 / 18.524 | 81.754 / 328.848 | 3.039 / 10.375 | 6.828 / 38.938 |
-| Local | 654 | 6.997 / 30.281 | 33.485 / 151.291 | 2.852 / 10.984 | 5.891 / 22.781 |
-| Local, same verdict | 545 | 6.245 / 27.099 | 27.758 / 145.300 | 2.672 / 10.406 | 5.562 / 20.312 |
-| Local, both accepted | 264 | 6.868 / 40.043 | 27.904 / 159.544 | 3.141 / 11.203 | 5.891 / 20.312 |
+| EPUBCheck and W3C | 687 | 2.097 / 5.836 | 3.260 / 8.926 | 1.953 / 6.656 | 2.500 / 8.094 |
+| EPUBCheck and W3C, same verdict | 667 | 2.096 / 5.836 | 3.299 / 8.927 | 1.953 / 6.641 | 2.500 / 8.094 |
+| EPUBCheck and W3C, both accepted | 407 | 2.110 / 5.945 | 5.862 / 9.151 | 1.953 / 6.672 | 2.516 / 10.797 |
+| IDPF | 45 | 6.140 / 16.560 | 59.333 / 329.522 | 3.141 / 10.453 | 4.594 / 39.109 |
+| IDPF, both accepted | 40 | 5.920 / 16.289 | 59.333 / 329.522 | 3.141 / 10.406 | 4.594 / 39.109 |
+| Local | 654 | 6.471 / 28.444 | 27.175 / 138.540 | 2.875 / 10.953 | 4.875 / 22.688 |
+| Local, same verdict | 545 | 5.663 / 25.461 | 20.742 / 138.396 | 2.672 / 10.344 | 4.625 / 20.156 |
+| Local, both accepted | 264 | 6.305 / 37.955 | 20.462 / 151.050 | 3.141 / 11.188 | 4.656 / 20.203 |
 
 For each book we used the median of three runs. The table shows medians
 and nearest-rank 95th percentiles across those per-book values. Peak
 resident set size (RSS) comes from `wait4` for each child process.
 
-* EPUBLint used less peak memory on all 1,386 inputs. It was faster on 664
-  of 687 EPUBCheck and W3C inputs, 40 of 45 IDPF samples and 650 of 654
+* EPUBLint used less peak memory on all 1,386 inputs. It was faster on 668
+  of 687 EPUBCheck and W3C inputs, 44 of 45 IDPF samples and 652 of 654
   local EPUBs.
 * The same-verdict rows keep only inputs where both processes agreed on
   acceptance or rejection. Both tools agreed on all IDPF verdicts. The
   both-accepted rows include books with warnings.
-* EPUBLint took longer on 32 inputs. Its p95 time was slightly higher
-  on the 407 EPUBCheck and W3C inputs both tools accepted. Large compressed
-  media can be expensive because EPUBLint consumes the whole stream for CRC
-  verification. The validators implement different rule sets. Results
-  depend on hardware, background load and book mix.
+* EPUBLint took longer on 22 inputs. It had lower median and p95 time and
+  peak RSS in every row above. These are elapsed times. A single EPUBLint
+  invocation can use several CPU cores to check binary assets. Equal wall
+  time does not imply equal CPU use. Rule coverage also differs.
+
+### What changed for large compressed assets
+
+[The previous run](https://github.com/fortunatebooks/epublint/blob/4d89b74/docs/results.md)
+had four local inputs where EPUBLint took longer. With one warmup and
+21 shuffled pairs per input, only one slowdown reproduced. Profiling that
+case attributed about 92% of validation time to Deflate decompression.
+The new [bounded decoder](validation.md#large-binary-resources) can overlap
+that work with parsing and other independent checks.
+
+| Four selected inputs | Faster in paired trials | Median ms | Median peak MiB |
+| --- | ---: | ---: | ---: |
+| Previous build, 21 pairs each | 63 / 84 | 72.45 / 85.88 | 5.13 / 48.92 |
+| Updated build, 31 pairs each | 114 / 124 | 20.53 / 87.04 | 4.83 / 48.97 |
+
+The same fresh-process commands used one warmup per input and a seeded
+shuffle (1234). The table summarizes the four per-input medians, with
+EPUBLint first. The updated build had the lower median time for each of
+the four in that retest. Two still lost in the shorter, mixed-corpus run.
+Selection and run-to-run variation matter here. The whole-corpus table
+above is the better guide to general performance.
+
+The optimization still checks the end of each stream. The
+[archive regressions](../tests/archives.py) include generated dummy font
+data, damage near the end of a compressed member, a wrong CRC in both ZIP
+headers and incorrect expanded lengths. Before and after the optimization
+all 2,046 saved test reports were identical, including 660 additional
+cases made by wrapping individual EPUBCheck resources in test publications.
+Those cases are outside the timing and agreement tables.
 
 ## Batch checks with a warm JVM
 
@@ -82,8 +110,8 @@ those calls from the results and then timed one pass through all inputs.
 
 | Validator | Median | p95 | Sum of timed calls |
 | --- | ---: | ---: | ---: |
-| EPUBLint | 0.221 ms | 10.546 ms | 1.856 s |
-| EPUBCheck 5.4.0 | 6.373 ms | 92.038 ms | 20.668 s |
+| EPUBLint | 0.197 ms | 7.662 ms | 1.228 s |
+| EPUBCheck 5.4.0 | 5.556 ms | 70.697 ms | 18.333 s |
 
 EPUBCheck ran first in a single JVM. The harness constructed an `EpubCheck`
 and a report per file and collected IDs and severities. The native run
@@ -112,8 +140,8 @@ exports 101 times and compared every JSON report with a fresh validation.
 
 | Mode | Median | 95th percentile |
 | --- | ---: | ---: |
-| Stateless, in memory | 6.740 ms | 7.264 ms |
-| One chapter changed, in memory | 0.345 ms | 0.409 ms |
+| Stateless, in memory | 6.409 ms | 6.528 ms |
+| One chapter changed, in memory | 0.312 ms | 0.340 ms |
 
 Each edit reused 101 summaries, covering the 99 unchanged chapters, navigation
 and stylesheet. The container, package and cross-document checks still ran.
