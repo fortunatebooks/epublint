@@ -328,6 +328,12 @@ The [C header](../include/epublint/epublint.h) defines ABI version 1. Check
 
 ### Upgrading a library
 
+EPUBLint 1.x keeps the C ABI at version 1. That covers the exported C
+signatures, data layouts, status values and ownership rules. The
+[JSON contract](report.md#versioning) has a separate version, also 1.
+Use these interfaces when your application and EPUBLint update independently.
+Rebuild your C++ code when changing headers.
+
 An existing ABI 1 client can load a newer ABI 1 library for the same
 platform without recompilation. Keep using its original headers or binding.
 An application that starts calling a new function needs a library that

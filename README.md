@@ -60,11 +60,11 @@ Windows binaries are unsigned. See
 * [Debian packages](docs/downloads.md#linux) install the CLI on x64 and Arm64.
 * [Repair tips](docs/integrations.md#translated-repair-tips) are available in German, Spanish and French.
 
-**Early release.** EPUBLint checks a growing set of rules. A clean result
-covers those rules only. Keep
-[EPUBCheck](https://www.w3.org/publishing/epubcheck/) in workflows that need
-final publication conformance. The two tools can disagree on both findings
-and severity.
+**What does a pass mean?** EPUBLint found no errors in the checks it completed.
+See [which rules apply to EPUB 2 and EPUB 3](docs/validation.md#epub-2-and-epub-3)
+and [how to spot an incomplete check](docs/report.md). Keep
+[EPUBCheck](https://www.w3.org/publishing/epubcheck/) in workflows that
+need a final conformance check.
 
 See the [development roadmap](docs/roadmap.md) for planned checks and release priorities.
 
@@ -198,9 +198,21 @@ files. Run a regular check on the exported EPUB to verify the ZIP.
 
 ## Embed it
 
-The same engine drives the CLI and the library. A C++ application using CMake
-can add the source tree to its build and link `epublint::epublint`. Consumers
-of a shared library can link against the installed C ABI.
+The app, browser, CLI and library share the same C++ engine. EPUBLint 1.x
+keeps the [C ABI](docs/embedding.md#upgrading-a-library) and the
+[JSON report format](docs/report.md#versioning) at version 1.
+
+The [prebuilt SDK](docs/embedding.md#start-with-a-prebuilt-package) includes
+a CMake package. Set `CMAKE_PREFIX_PATH` to the extracted `sdk` directory
+and link the shared library from your project.
+
+```cmake
+find_package(epublint 1 CONFIG REQUIRED)
+target_link_libraries(my_editor PRIVATE epublint::epublint_shared)
+```
+
+For a static build, add the source tree with `add_subdirectory` and link
+`epublint::epublint`. Here’s a complete C++ example.
 
 ```cpp
 #include <epublint/epublint.hpp>
@@ -332,9 +344,9 @@ Tests generate original miniature books with placeholder text at runtime.
 External validation tools, sample publications, user books and individual
 reports are never required to build the project.
 
-* [Paired CLI benchmark](tools/benchmark.py) runs both EPUBLint and an
-  independently installed epubveri, measuring wall time and peak RSS for each
-  child process on Linux or macOS.
+* [CLI benchmark](tools/benchmark.py) compares EPUBLint with epubveri and,
+  with `--epubcheck-jar`, EPUBCheck. It measures wall time, CPU time and
+  peak RSS for each fresh process on macOS or Linux.
 * [Mode comparison](tools/check_modes.py) checks complete CLI reports against
   stateless and incremental library calls on the same inputs.
 * [Report tests](tools/check_reports.py) verify the schema and check totals,

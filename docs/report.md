@@ -23,7 +23,7 @@ This is a complete report for a small book with no images, audio or fonts.
 {
   "checker": {
     "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.9.0",
+    "checkerVersion": "EPUBLint 1.0.0",
     "nFatal": 0,
     "nError": 0,
     "nWarning": 0
@@ -90,6 +90,11 @@ Expect an array of `locations`, sometimes empty. Lines and columns start at one 
 With dependency reporting enabled, each pair in `dependencies.links` indexes `dependencies.paths` from zero, source first. Use a full refresh if the report is incomplete or `dependencies.truncated` is true. A missing relationship in a partial list tells you very little.
 
 ## Versioning
+
+EPUBLint 1.x keeps the v1 JSON contract. Existing fields keep their types
+and meanings. New fields may appear, and an update can find new problems
+in a book that used to pass. Keep the version of the validator alongside
+the report if you need to reproduce a decision.
 
 The [v1 schema](../schema/report-v1.schema.json) uses [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/). Validate each object separately. The schema checks data shapes and basic consistency. An application still needs to check relationships such as whether indexes fit the paths array.
 
