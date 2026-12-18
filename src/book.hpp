@@ -49,8 +49,9 @@ enum class Role : unsigned char {
 // Refer to slices by offset so moving the character buffer invalidates no
 // references. A reference with no media type costs no second string object.
 struct Ref {
-    u32 start, split, end;
+    u32 start, end;
     Pos pos;
+    std::uint16_t length;
     Role role;
     bool fallback;
     u32 group = 0;
@@ -76,9 +77,28 @@ struct Summary : Log {
         slot = text;
     }
 
-    View url_of(const Ref& ref) const { return View(targets).substr(ref.start, ref.split - ref.start); }
+    View url_of(const Ref& ref) const { return View(targets).substr(ref.start, ref.length); }
 
-    View type_of(const Ref& ref) const { return View(targets).substr(ref.split, ref.end - ref.split); }
+    View type_of(const Ref& ref) const {
+        const auto split = ref.start + ref.length;
+        return View(targets).substr(split, ref.end - split);
+    }
+
+    // An ordinary hyperlink to an existing ID in this document has no effect
+    // on reading order or cross-file dependencies. Leave special characters,
+    // base URLs and navigation links to the full URL and publication checks.
+    bool known_local(View url, Role role, View media, View hint) const {
+        if (role != Role::link || !url.starts_with('#') || url.size() < 2 || url.size() > max_token ||
+            !hint.empty() || !base.empty() || !content_type(media))
+            return false;
+        auto key = url.substr(1);
+        return std::all_of(key.begin(), key.end(),
+                           [](unsigned char ch) {
+                               return ch >= 128 || alpha(ch) || digit(ch) || ch == '-' || ch == '_' ||
+                                      ch == '.';
+                           }) &&
+               ids.contains(key);
+    }
 
     void ref(View url, Pos pos, Role role, View type = {}, bool fallback = false) {
         // Data URLs can be megabytes long. Only the scheme and media type are useful.
@@ -91,9 +111,9 @@ struct Summary : Log {
         // cost.charge bounds the combined text well below the 32-bit offset limit.
         const auto start = u32(targets.size());
         targets += url;
-        const auto split = u32(targets.size());
         targets += type;
-        refs.push_back({start, split, u32(targets.size()), pos, role, fallback});
+        static_assert(max_token <= UINT16_MAX);
+        refs.push_back({start, u32(targets.size()), pos, std::uint16_t(url.size()), role, fallback});
     }
 };
 

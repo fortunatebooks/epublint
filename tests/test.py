@@ -267,6 +267,20 @@ class CliTest(unittest.TestCase):
         body = '<p id="start"><a href="#start">Go</a></p>'
         self.check({**book(), CHAPTER: page(body, '<base href="../nav.xhtml"/>')}, "RSC-012")
 
+    def test_forward_and_backward_links_keep_their_roles(self):
+        # A self link doesn't make a non-linear chapter reachable. The nav's
+        # link to a different file does, even if it targets the same ID.
+        content = '<a href="#start">Next</a><p id="start"/><a href="#start">Back</a>'
+        data = changed({**book(), CHAPTER: page(content)}, OPF, 'idref="ch"', 'idref="ch" linear="no"')
+        data = changed(data, OPF, "</spine>", '<itemref idref="nav"/></spine>')
+        self.check(data)
+        self.check(changed(data, NAV, 'text/chapter.xhtml#start', 'nav.xhtml'), "OPF-096")
+        # Reference lengths are stored in a compact field. Reject oversized
+        # URLs before the backward-link shortcut can accept them.
+        key = "x" * 8192
+        self.check(changed(book(), CHAPTER, "</body>", f'<p id="{key}"/><a href="#{key}"/></body>'),
+                   "LINT-001")
+
     def test_metadata_and_spine(self):
         edits = [
             ('version="3.0"', 'version="4.0"', "OPF-001"),

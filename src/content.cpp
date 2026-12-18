@@ -94,7 +94,14 @@ struct DocumentReader final : Visitor {
 
     void ref(View url, Role role, View type = {}, bool fallback = false) {
         if (!url.data()) return;
-        if (trim(url).empty() && role != Role::link) syntax("Empty resource reference.");
+        url = trim(url);
+        if (url.empty() && role != Role::link) syntax("Empty resource reference.");
+        if (doc.known_local(url, role, media, type)) {
+            // Charge the same amount whether the target comes before or after
+            // the link. Only unresolved references need to stay in memory.
+            doc.cost.charge(url.size());
+            return;
+        }
         doc.ref(url, pos(), role, type, fallback);
     }
 

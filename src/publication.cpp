@@ -463,14 +463,9 @@ void Publication::graph(Package& book) {
             }
         for (const auto& r : doc.refs) {
             const auto hint = doc.type_of(r);
-            // A simple local fragment already found in this content document
-            // needs neither a copied path nor a manifest lookup. Let the full
-            // resolver handle missing targets, escapes, bases and URL errors.
             const auto raw = doc.url_of(r);
-            if (r.role == Role::link && hint.empty() && doc.base.empty() && raw.starts_with('#') &&
-                content_type(item.type) && raw.find_first_of("%[]<>\"{}|^` \t\r\n\\") == View::npos &&
-                doc.ids.contains(raw.substr(1)))
-                continue;
+            // Forward references can now use the completed ID index.
+            if (doc.known_local(raw, r.role, item.type, hint)) continue;
             auto target = resolve_ref(r);
             if (target.scheme == Scheme::invalid) {
                 // An invalid resource URL makes an unused remote-resources

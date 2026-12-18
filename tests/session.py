@@ -64,6 +64,23 @@ class SessionTest(unittest.TestCase):
                 report_free(handle)
             self.assertEqual(self.validate(book(), 0, 0), set())
 
+    def test_large_chapter_split_inside_id(self):
+        # The first byte of the Japanese character ends a 64 KiB block.
+        # A small compressed chapter can take the stream and cache paths.
+        data = book()
+        start = data[CHAPTER].index('<p id="start">')
+        position = len((data[CHAPTER][:start] + '<p id="').encode())
+        gap = " " * (17 * 65536 - position - 1)
+        chapter = data[CHAPTER].replace('<p id="start">', gap + '<p id="海">')
+        chapter = chapter.replace("</body>", '<a href="#海">Home</a></body>')
+        self.assertEqual(chapter.encode().index("海".encode()) % 65536, 65535)
+        valid = changed({**data, CHAPTER: chapter}, NAV, "#start", "#海")
+        self.assertEqual(self.validate(valid, 0, 0), set())
+        self.assertEqual(self.validate(valid, 0, 3), set())
+        edited = changed(valid, CHAPTER, 'id="海"', 'id="港"')
+        self.assertEqual(self.validate(edited, 1, 2), {"RSC-012"})
+        self.assertEqual(self.validate(valid, 0, 2), set())
+
     def test_changed_chapter_can_exhaust_budget_in_cached_navigation(self):
         # The navigation document fits on its own. After the edit only the
         # first part fits. A warm check must stop at the same link as a cold one.

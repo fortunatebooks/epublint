@@ -73,6 +73,11 @@ If the candidate set expands to at least 4 MiB across multiple entries, the
 largest entries get priority and up to three helpers can join the caller.
 Concurrent checks share the helper allowance. A single worker also works.
 
+For binary resources that compress poorly, the decoder looks for groups
+of four eight-bit literal codes. Every code must match before the decoder
+can use that group. The [measurements](results-0.8.md) explain how this
+helps with media that's already compressed.
+
 The [CMake adapter](../cmake/WindowedInflate.cmake) verifies source hashes
 before adding hooks to a private copy of libdeflate 1.27. A file worker
 refills a 256 KiB input buffer, keeping any unread bytes and room to rewind
@@ -112,6 +117,10 @@ without violating the EPUB specification. MiB and GiB use powers of 1024.
 | Archive path, ordinary URL, document base, viewport value or NCX identifier | 8,192 bytes |
 | Accounted metadata, identifiers and references | 500,000 records and 48 MiB of charged data |
 | Retained finding details | 1,000 per report |
+
+When a processing limit stops a check, look for `LINT-001` and its
+location. The [large chapter tests](results-0.8.md) show how that differs
+from reaching the detail limit.
 
 The report still counts findings after the detail limit. JSON then includes
 `checker.messagesTruncated`. Report paths and messages are also bounded.
