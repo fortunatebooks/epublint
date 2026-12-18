@@ -20,11 +20,11 @@ An early build accepted `<p colspan="3">`. Fixing it was easy. The more useful c
 
 The [results](results-0.2.md) cover 84 pairs, the public regression suites and eight books we kept aside until the end. We'll keep adding pairs when people report gaps. A tiny example that shows what should pass and what should fail is especially helpful.
 
-## 0.3 — Make the report easier to act on
+## 0.3 — Make the report easier to act on · Released
 
-If 80 chapters link to a missing stylesheet, the author probably has one thing to fix. Group those findings in the interface and let the reader expand the group to see every affected location. Keep the individual findings available to tools that consume JSON.
+If 80 chapters point to the same missing stylesheet, the author probably has one thing to fix. [Version 0.3.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.3.0) groups those findings in the browser and lets you expand the card to see every location. JSON keeps the individual findings.
 
-For broken links, show the source location and suggest a likely target when there's a good match. Add plain-language explanations, links to the relevant rules and optional source excerpts. Keep excerpts out of exported reports by default.
+We suggest a path or ID when there's a clear match. You can turn on source excerpts for one book at a time in the browser. Saved browser reports always leave those lines out. See the [integration guide](embedding.md#help-for-an-editor) for CLI and library options.
 
 ## 0.4 — Accessibility checks
 

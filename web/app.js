@@ -2,10 +2,19 @@
 const id = name => document.getElementById(name);
 const filters = [...document.querySelectorAll("[data-filter]")];
 let worker = null;
+let workerUrl = null;
+let reader = null;
 let report = null;
 let severity = "all";
 
 function stop() {
+    if (reader) {
+        const pending = reader;
+        reader = null;
+        pending.abort();
+    }
+    if (workerUrl) URL.revokeObjectURL(workerUrl);
+    workerUrl = null;
     worker?.terminate();
     worker = null;
 }
@@ -97,7 +106,7 @@ function finding(items) {
         if (location.line) path += " · line " + location.line;
         if (location.column) path += ", column " + location.column;
         list.append(text("p", path, "location"));
-        if (location.excerpt) list.append(text("pre", location.excerpt, "excerpt"));
+        if (location.excerpt) list.append(text("pre", location.excerpt.replaceAll("\t", "    "), "excerpt"));
     }
     if (item.help) {
         const tip = text("p", item.help, "tip");
@@ -147,9 +156,11 @@ function check(files) {
     id("working").textContent = display(file.name);
     show("busy");
     const fail = () => reset("Could not run the check. Try a current browser with WebAssembly enabled or use the native version.");
-    const url = URL.createObjectURL(new Blob([id("engine").textContent], { type: "text/javascript" }));
     try {
-        const current = worker = new Worker(url);
+        // WebKit can load the worker asynchronously after the constructor
+        // returns. Keep its blob URL alive until completion or cancellation.
+        workerUrl = URL.createObjectURL(new Blob([id("engine").textContent], { type: "text/javascript" }));
+        const current = worker = new Worker(workerUrl);
         current.onmessage = ({ data }) => {
             if (worker !== current) return;
             stop();
@@ -159,11 +170,23 @@ function check(files) {
         current.onerror = current.onmessageerror = () => { if (worker === current) fail(); };
         const flags = id("excerpts").checked ? 1 : 0;
         id("excerpts").checked = false;
-        current.postMessage({ file, flags });
+        // Transfer the bytes once. Passing a File to a worker under file:
+        // can fail when the document and worker have opaque origins.
+        const pending = reader = new FileReader();
+        pending.onerror = () => { if (reader === pending) fail(); };
+        pending.onload = () => {
+            if (reader !== pending || worker !== current) return;
+            reader = null;
+            const buffer = pending.result;
+            try {
+                current.postMessage({ buffer, flags }, [buffer]);
+            } catch {
+                fail();
+            }
+        };
+        pending.readAsArrayBuffer(file);
     } catch {
         fail();
-    } finally {
-        URL.revokeObjectURL(url);
     }
 }
 

@@ -45,6 +45,9 @@ See the [development roadmap](docs/roadmap.md) for planned checks and release pr
 
 ## Measured results
 
+See [release measurements](docs/release-results.md) for the latest speed,
+memory and validation comparisons. The table below captures the 0.2 baseline.
+
 EPUBLint 0.2 caught **37 more defects** than 0.1 in our [84 paired tests](tests/mutations.py).
 Both versions accepted every valid example. The new checks cover cases such
 as a table caption outside a table, a fraction with three operands and a

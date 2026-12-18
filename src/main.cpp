@@ -39,7 +39,7 @@ std::string safe(std::string_view s) {
     for (size_t i = 0; i < s.size();) {
         auto c = static_cast<unsigned char>(s[i++]);
         if (c < 32 || c == 127) {
-            out += '?';
+            out += c == '\t' ? ' ' : '?';
             continue;
         }
         unsigned point = 0;

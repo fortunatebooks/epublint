@@ -22,6 +22,7 @@ session_new = bind("session_new", ptr)
 session_reset = bind("session_reset", None, ptr)
 session_free = bind("session_free", None, ptr)
 check = bind("validate_bytes", ptr, ptr, ptr, c.c_size_t)
+check_ex = bind("validate_bytes_ex", ptr, ptr, ptr, c.c_size_t, c.c_uint32)
 report_json = bind("json", c.c_char_p, ptr)
 report_free = bind("report_free", None, ptr)
 cache_hits = bind("cache_hits", c.c_uint32, ptr)
@@ -48,6 +49,19 @@ class SessionTest(unittest.TestCase):
                 report_free(handle)
         self.assertEqual(*reports)
         return {m["ID"] for m in json.loads(reports[0])["messages"]}
+
+    def test_excerpt_consent_is_per_call(self):
+        data = pack(changed(book(), NAV, "#start", "#strat"))
+        for flags, hits in [(0, 0), (1, 3), (0, 3)]:
+            report = check_ex(self.session, data, len(data), flags)
+            try:
+                self.assertEqual(status(report), 1)
+                self.assertEqual(cache_hits(report), hits)
+                issue = json.loads(report_json(report))["messages"][0]
+                self.assertEqual(issue["suggestion"], "start")
+                self.assertEqual("excerpt" in issue["locations"][0], bool(flags))
+            finally:
+                report_free(report)
 
     def test_changes_and_removals(self):
         original = book()

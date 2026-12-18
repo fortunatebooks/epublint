@@ -74,14 +74,14 @@ class CliTest(unittest.TestCase):
 
     def test_suggestions_per_rendition(self):
         ids = ''.join(f'<span id="name{i}"/>' for i in range(900))
-        links = '<a href="#strat">Link</a>' * 80
+        links = '<a href="#strat">Link</a>' * 80 + '<a href="#endd" id="end">End</a>'
         d = changed(book(), CHAPTER, "</body>", "<p>" + ids + links + "</p></body>")
         self.path.write_bytes(pack(d))
         raw = self.run_cli("--incremental", "--json", "-", self.path, self.path, status=1).stdout
         first, second = raw.splitlines()
         self.assertEqual(first, second)
         messages = json.loads(first)["messages"]
-        self.assertEqual([m.get("suggestion") for m in messages], ["start"] * 80)
+        self.assertEqual([m.get("suggestion") for m in messages], ["start"] * 80 + ["end"])
 
     def test_suggestion_candidates(self):
         d = changed(book(), CHAPTER, '</body>', '<p id="char png"><a href="#charpng">A</a></p></body>')
@@ -100,6 +100,14 @@ class CliTest(unittest.TestCase):
                       '</e:EncryptedData></encryption>')
         m = self.check({**book(), "META-INF/encryption.xml": encryption}, "RSC-007")
         self.assertIn("archive root", m["help"])
+
+    def test_short_excerpt_preserves_line(self):
+        line = '\t\t<p>' + 'x' * 110 + '<a href="#strat">Link</a></p>'
+        data = changed(book(), CHAPTER, '</body>', '\n' + line + '\n</body>')
+        self.path.write_bytes(pack(data))
+        report = json.loads(self.run_cli("--excerpts", "--json", "-", self.path, status=1).stdout)
+        self.assertEqual(report["messages"][0]["locations"][0]["excerpt"], line)
+        self.assertIn("|   <p>", self.run_cli("--excerpts", self.path, status=1).stdout.decode())
 
     def test_excerpt_locations_and_limits(self):
         d = {**book(), STYLE: 'p{color:red}\fp{background:url(nope.png)}\n/* unrelated */'}

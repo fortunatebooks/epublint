@@ -9,7 +9,7 @@ Guidance guidance(View code) {
     if (code == "RSC-012")
         return {
             "Check the part after #. It must match an ID in the target document, including capitalization.",
-            "https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment"};
+            "https://html.spec.whatwg.org/multipage/browsing-the-web.html#scroll-to-the-fragment-identifier"};
     if (code == "RSC-008")
         return {"Add the resource to the package manifest or correct the reference to it.",
                 "https://www.w3.org/TR/epub-33/#sec-manifest-elem"};
@@ -56,7 +56,8 @@ int rank(View wanted, View candidate) {
 }
 
 std::string excerpt(View line, size_t center) {
-    size_t first = center > 96 ? center - 96 : 0;
+    if (line.size() <= 240) return std::string(line);
+    size_t first = std::min(center > 96 ? center - 96 : 0, line.size() - 240);
     size_t end = std::min(first + 240, line.size());
     while (first < end && (line[first] & 0xc0) == 0x80) ++first;
     while (end < line.size() && (line[end] & 0xc0) == 0x80) --end;

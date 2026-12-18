@@ -19,8 +19,8 @@ async function exercise() {
         context.on("request", request => {
             if (!/^(blob|file|data):/.test(request.url())) bad.push(request.url());
         });
-        // WebKit refuses even file: navigation when started offline. Deny
-        // external requests throughout and go offline after the local load.
+        // WebKit's offline mode blocks local file: and blob: URLs too.
+        // Deny all HTTP(S) requests and record any attempt as a failure.
         await context.route(/^https?:/, route => route.abort());
         const page = await context.newPage();
         page.setDefaultTimeout(8000);
@@ -48,7 +48,6 @@ async function exercise() {
         };
 
         await page.goto(pathToFileURL(html).href);
-        if (engine === "webkit") await context.setOffline(true);
         await screenshot("start");
         for (const [button, dialog] of [["help", "about"], ["licenses", "notices"]]) {
             await page.click("#" + button);
