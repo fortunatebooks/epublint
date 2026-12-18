@@ -30,19 +30,19 @@ def zip64_directory(data):
     return data[:eocd] + end64 + locator + data[eocd:eocd + 8] + b"\xff" * 12 + data[eocd + 20:]
 
 
-def pad_last_stream(raw, before=0, after=b""):
-    """Add empty Deflate blocks or trailing bytes without breaking ZIP offsets."""
+def change_last_stream(raw, before=0, after=b"", truncate=0):
+    """Pad or shorten the final Deflate stream without breaking ZIP offsets."""
     directory = raw.rindex(b"PK\x01\x02")
     local = struct.unpack_from("<I", raw, directory + 42)[0]
     old = struct.unpack_from("<I", raw, directory + 20)[0]
     padding = b"\0\0\0\xff\xff" * ((before + 4) // 5)
-    extra = len(padding) + len(after)
+    extra = len(padding) + len(after) - truncate
     raw = replace_int(replace_int(raw, directory + 20, "I", old + extra), local + 18, "I", old + extra)
     end = raw.rindex(b"PK\x05\x06")
     offset = struct.unpack_from("<I", raw, end + 16)[0]
     raw = replace_int(raw, end + 16, "I", offset + extra)
     start = local + 30 + sum(struct.unpack_from("<HH", raw, local + 26))
-    return raw[:start] + padding + raw[start:offset] + after + raw[offset:]
+    return raw[:start] + padding + raw[start:offset - truncate] + after + raw[offset:]
 
 
 class NonSeekable(io.BytesIO):
@@ -138,7 +138,7 @@ class ArchiveTest(unittest.TestCase):
         del data[OPF]
         data[OPF] = ""
         raw = pack(data)
-        streamed = pad_last_stream(raw, 3 * 1024 * 1024)
+        streamed = change_last_stream(raw, 3 * 1024 * 1024)
         with zipfile.ZipFile(io.BytesIO(streamed)) as archive:
             self.assertEqual(archive.read(OPF), b"")
         simple, large = self.reports([pack(data), streamed])
@@ -228,8 +228,8 @@ class ArchiveTest(unittest.TestCase):
         raw = pack(items)
         for padding in (0, 256 * 1024):
             with self.subTest(padding=padding):
-                plain, trailing = self.reports([pad_last_stream(raw, padding),
-                                                pad_last_stream(raw, padding, b"!")])
+                plain, trailing = self.reports([change_last_stream(raw, padding),
+                                                change_last_stream(raw, padding, b"!")])
                 self.assertEqual([m["ID"] for m in plain["messages"]], ["LINT-001"])
                 self.assertEqual([m["ID"] for m in trailing["messages"]], ["PKG-004"])
 
@@ -238,13 +238,17 @@ class ArchiveTest(unittest.TestCase):
         text = items.pop(CHAPTER)
         items[CHAPTER] = text.replace('</body>', '<p>More text.</p>' * 100000 + '</body>')
         raw = pack(items)
+        shortened = [change_last_stream(raw, truncate=n) for n in (1, 512)]
+        for report in self.reports(shortened):
+            self.assertEqual([m["ID"] for m in report["messages"]], ["PKG-004"])
+            self.assertIn("Damaged Deflate stream", report["messages"][0]["message"])
         directory = raw.rindex(b"PK\x01\x02")
         local = struct.unpack_from("<I", raw, directory + 42)[0]
         crc = struct.unpack_from("<I", raw, directory + 16)[0]
         bad = replace_int(replace_int(raw, directory + 16, "I", crc ^ 1), local + 14, "I", crc ^ 1)
         for padding in (0, 256 * 1024):
             with self.subTest(padding=padding):
-                valid, damaged = self.reports([pad_last_stream(raw, padding), pad_last_stream(bad, padding)])
+                valid, damaged = self.reports([change_last_stream(raw, padding), change_last_stream(bad, padding)])
                 self.assertEqual(valid["messages"], [])
                 self.assertEqual([m["ID"] for m in damaged["messages"]], ["PKG-004"])
                 self.assertEqual(damaged["messages"][0]["locations"][0]["path"], CHAPTER)

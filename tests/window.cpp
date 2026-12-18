@@ -11,6 +11,7 @@
 #include <memory>
 #include <random>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -128,6 +129,8 @@ void exercise(libdeflate_decompressor* decoder, const Bytes& input, int level, i
     // observe its last bytes before the decoder accepts the stream.
     CHECK(deliver(data.size() - 1, input.size(), crc) == EPUBLINT_INFLATE_DAMAGED);
     if (input.size() == 65536) CHECK(stream.calls == 0);
+    if (data.size() > 512) CHECK(deliver(data.size() - 512, input.size(), crc) == EPUBLINT_INFLATE_DAMAGED);
+    CHECK(deliver(data.size() / 2, input.size(), crc) == EPUBLINT_INFLATE_DAMAGED);
     data.push_back(0);
     CHECK(deliver(data.size(), input.size(), crc) == EPUBLINT_INFLATE_TRAILING);
     if (input.size() == 65536) CHECK(stream.calls == 0);
@@ -171,6 +174,11 @@ int main() {
     for (size_t i = 0; i < data.size(); ++i)
         data[i] = static_cast<unsigned char>(i % 2048 < 1952 ? rng() % 145 : data[i - 1952]);
     exercise(decoder.get(), data, 9, Z_FIXED, true);
+    // A dynamic block with long matches. Truncate it both in the middle
+    // and near the end. The sink checks every byte it receives.
+    constexpr std::string_view paragraph = "<p>More text.</p>";
+    for (size_t i = 0; i < data.size(); ++i) data[i] = paragraph[i % paragraph.size()];
+    exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);
     for (size_t n : {262145, 262144, 262143, 131072, 65536}) {
         data.assign(n, 42);
         exercise(decoder.get(), data, 6, Z_DEFAULT_STRATEGY);

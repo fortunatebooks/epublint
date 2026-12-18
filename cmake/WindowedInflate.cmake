@@ -53,6 +53,7 @@ function(epublint_windowed_inflate)
             goto have_decode_tables;
         }
         if (d->window && out_next >= out_fastloop_end) {
+            SAFETY_CHECK(overread_count <= ((u8)bitsleft >> 3));
             if (!epublint_slide(d->window, out, &out_next, false))
                 return LIBDEFLATE_BAD_DATA;
             goto have_decode_tables;
