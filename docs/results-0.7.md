@@ -46,13 +46,15 @@ Each row counts books. The last two columns compare errors, fatal errors and war
 
 | Source | Books | EPUBCheck rejected | Same verdict | Same IDs and severities | Same counts too |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| EPUBCheck expanded | 454 | 222 | 454 | 442 | 441 |
+| EPUBCheck expanded | 454 | 222 | 454 | 442 | 440 |
 | EPUBCheck original archives | 24 | 14 | 24 | 24 | 24 |
 | W3C EPUB tests | 209 | 30 | 209 | 206 | 204 |
 | IDPF samples | 45 | 4 | 44 | 42 | 41 |
-| **Total** | **732** | **270** | **731** | **714** | **710** |
+| **Total** | **732** | **270** | **731** | **714** | **709** |
 
 All 2,196 comparisons between the CLI, library and repeated session reports matched. See the [release measurements](release-results.md) for the timing and memory results.
+
+One region navigation test illustrates why the last two columns differ. A list item contains only plain text. We flag the text and point out that the item needs a link or a pair of links. A similar problem occurs in a span. Both checkers reject the document with `RSC-005`. We give two more messages overall.
 
 Some differences remain by design. We flag unrecognized media headers and tell you when we can't inspect encrypted content. We don't implement the old Open eBook package format. For an unsupported external entity declaration, we stop parsing that document immediately and continue with other resources. The checkers also differ on how many follow-up errors to report after an invalid URL.
 
@@ -71,6 +73,14 @@ Version 0.6 already agreed on every verdict in this set. It matched IDs and seve
 
 We also repeated the [eight Project Gutenberg checks](results-0.2.md). Both validators rejected all eight and agreed on the counts by ID and severity. These books share an export template.
 
+## Comparing platforms and speed
+
+On a Mac with an M2 and 8 GB of memory, EPUBLint 0.7.0 had a median time of **2.73 ms** on the 47 extra books. The median for epubveri 0.58.0 was **13.74 ms**. Median peak RSS was **2.31 MiB** and **8.84 MiB**, respectively. We timed three fresh processes per book and tool, including JSON output. The two tools agreed on 44 verdicts. EPUBLint used less peak memory on all 47 and finished faster on 46. The exception contained a roughly 9 MB video compressed again inside the ZIP.
+
+We also checked that readers get the same report on different computers. We took the 732 original inputs, 47 extra publications, eight Gutenberg books and 168 generated cases. We ran each of those 955 inputs with all eight combinations of excerpts, accessibility checks and dependency reporting. All **7,640** Windows x64 reports matched the Mac reports byte for byte, excluding the line ending. We compared the parsed JSON from the WebAssembly build against the Mac reports as well. All 7,640 matched.
+
+The first run found a difference on a book with missing encrypted resources. Windows and macOS reported the same problems in a different order. We now sort the missing paths before reporting them.
+
 ## Reproduce a comparison
 
 Follow the [build and reference instructions](results.md#reproduce-the-measurements) for the original inputs and EPUBCheck 5.4.0. For the second set, use clean checkouts of the three revisions linked above. Point the variables below at their roots. Keep the work directory separate.
@@ -84,6 +94,8 @@ java -Xmx384m -XX:ActiveProcessorCount=1 -XX:+UseSerialGC \
   < "$work/extra.paths" > "$work/extra.tsv"
 python3 tools/compare.py --epublint build/epublint --paths "$work/extra.paths" \
   --oracle "$work/extra.tsv" --differences
+python3 tools/benchmark.py --epublint build/epublint --epubveri epubveri \
+  --paths "$work/extra.paths" --rounds 3 --seed 2026 --require-win
 ```
 
 For the 24 small version examples, run `python3 tests/versions.py "$work/pairs" > "$work/pairs.paths"` and repeat the last two commands with `pairs.paths` and `pairs.tsv`.

@@ -44,9 +44,11 @@ The optional [restart experiment](embedding.md#experiment-with-reopening-an-unch
 
 There are [installable packages](integrations.md) for Python, Node.js, VS Code and Debian, a GitHub Action and [Homebrew and WinGet files](distribution.md) for packagers. Try the browser’s **Tips** menu or `--language fr` to read repair suggestions in another language. The original technical message stays next to the translation.
 
-## 0.7 — Check more real-world EPUBs
+## 0.7 — Check more real-world EPUBs · Released
 
-Work through disagreements with EPUBCheck, starting with books that get a different verdict. Keep EPUB 2 and EPUB 3 examples side by side where the rules differ. Make it easy to reproduce the comparison without sharing a manuscript.
+We started with a stylesheet that EPUBCheck accepted and EPUBLint rejected. The first malformed byte was in a comment. [Version 0.7.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.7.0) now points to the right line and column. It also reports both locations for a repeated ID and checks the total time for read-along books.
+
+We compared another 47 books from DAISY and Readium. The [results and instructions](results-0.7.md) show how to compare a set of books by number without putting the names or text into a bug report.
 
 ## 0.8 — Handle difficult files predictably
 
