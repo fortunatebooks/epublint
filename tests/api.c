@@ -24,6 +24,11 @@ int main(void) {
     epublint_detail detail;
     CHECK(epublint_get_detail(r, 1, &detail, sizeof detail));
     CHECK(!epublint_get_detail(r, 1, &detail, sizeof detail - 1));
+    struct {
+        epublint_detail d;
+        const char* extra;
+    } larger;
+    CHECK(!epublint_get_detail(r, 1, &larger.d, sizeof larger));
     CHECK(!*detail.excerpt && !*detail.suggestion);
     CHECK(!epublint_get_detail(r, 2, &detail, sizeof detail));
     CHECK(!epublint_get_detail(r, 0, NULL, sizeof detail));
