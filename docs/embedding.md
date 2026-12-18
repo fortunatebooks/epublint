@@ -68,7 +68,7 @@ shape, with illustrative message text and positions.
 {
   "checker": {
     "checkerName": "EPUBLint",
-    "checkerVersion": "EPUBLint 0.1.0",
+    "checkerVersion": "EPUBLint 0.2.0",
     "nFatal": 0,
     "nError": 1,
     "nWarning": 0

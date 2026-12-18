@@ -45,27 +45,29 @@ See the [development roadmap](docs/roadmap.md) for planned checks and release pr
 
 ## Measured results
 
-EPUBLint agreed with EPUBCheck 5.4.0 on **687 of 687** whole-publication
-verdicts from the EPUBCheck and W3C test repositories and **44 of 45** IDPF
-samples. Across all 732 inputs, both tools reported the same diagnostic
-IDs and severities on 711 inputs and the same counts on 698.
+EPUBLint 0.2 caught **37 more defects** than 0.1 in our [84 paired tests](tests/mutations.py).
+Both versions accepted every valid example. The new checks cover cases such
+as a table caption outside a table, a fraction with three operands and a
+misspelled layout override.
 
-We ran both CLIs in fresh processes three times per book on an Apple M2.
+EPUBLint agreed with EPUBCheck 5.4.0 on **687 of 687** whole-book verdicts
+from the EPUBCheck and W3C repositories and **44 of 45** IDPF samples.
+Across all 732 inputs the two tools reported the same diagnostic IDs and
+severities on 713 and the same counts on 700.
+
+We ran both native CLIs in fresh processes three times per book on an Apple M2.
 The table shows medians across the books in each group.
 
 | Inputs | EPUBLint time | epubveri 0.58.0 time | EPUBLint peak RSS | epubveri peak RSS |
 | --- | ---: | ---: | ---: | ---: |
-| 687 EPUBCheck and W3C inputs | 2.10 ms | 5.84 ms | 1.95 MiB | 6.66 MiB |
-| 45 IDPF samples | 6.14 ms | 16.56 ms | 3.14 MiB | 10.45 MiB |
-| 654 additional local EPUBs | 6.47 ms | 28.44 ms | 2.88 MiB | 10.95 MiB |
+| 687 EPUBCheck and W3C inputs | 2.29 ms | 6.42 ms | 1.97 MiB | 6.66 MiB |
+| 45 IDPF samples | 7.43 ms | 16.77 ms | 3.17 MiB | 10.48 MiB |
 
-EPUBLint was faster on **1,364 of 1,386** inputs and used less peak memory
-on all 1,386 in this run. The tools differ in rule coverage. In an in-memory
-editing test, changing one chapter in a generated 100-chapter book took
-**0.312 ms** with a session and **6.41 ms** with a fresh check.
-
-See [results and reproduction instructions](docs/results.md) for the
-source snapshots, methodology, exceptions and single-chapter edit timings.
+EPUBLint was faster on **712 of 732** inputs and used less peak memory
+on all 732. The tools differ in rule coverage. See the [0.2 results](docs/results-0.2.md)
+for the differences, a separate check on eight books and instructions for
+repeating the measurements. The [0.1 results](docs/results.md) include
+our original benchmarks on 654 additional books and repeated chapter edits.
 
 ## Build from source
 

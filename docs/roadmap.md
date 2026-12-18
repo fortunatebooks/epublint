@@ -2,7 +2,7 @@
 
 The first release answered a question we had when we started this project. Could we check an EPUB quickly enough to run the validator every time someone exports a book? On the books we tested, yes.
 
-The harder question is what a clean report means. That's where most of the work on the next release will go.
+The next question was what a clean report means. That led us to test the rules in pairs.
 
 We haven’t set release dates. We'll move work between versions as we learn more from real books and bug reports.
 
@@ -12,16 +12,13 @@ We haven’t set release dates. We'll move work between versions as we learn mor
 
 We agreed with EPUBCheck on all 687 whole-book verdicts in the EPUBCheck and W3C sets we ran. We reported the same diagnostic IDs and severities on 669 of them. That gap matters. Two validators can reject the same book for different reasons. The [test results](results.md) break down the differences.
 
-## 0.2 — Find the errors we're missing
+## 0.2 — Find the errors we're missing · Released
 
-A paragraph with a `colspan` attribute slipped through an early build. We fixed that case, but it raised a useful question. How many other perfectly good attributes are we accepting on the wrong elements?
+An early build accepted `<p colspan="3">`. Fixing it was easy. The more useful change was to put a valid book beside each broken one and run both through the validator. That caught a mistake in our own code when two spellings of the same page position looked like a conflict.
 
-* Test attribute placement, value constraints and nesting systematically across EPUB versions.
-* Extend the package, navigation, CSS, SVG, MathML, fixed-layout and media overlay checks. Start with cases where a mistake changes whether the book passes.
-* Generate small books with one deliberate defect each. Keep a valid counterpart beside each one so we catch false alarms too.
-* Investigate differences with EPUBCheck down to individual findings. Where we intentionally disagree, document the rule and keep a regression test.
+[Version 0.2.0](https://github.com/fortunatebooks/epublint/releases/tag/v0.2.0) adds checks for list and table markup, picture sources, landmarks, CSS property names, inline SVG, MathML, fixed-layout overrides and media overlays. We also stopped reporting duplicate resources when two different URLs failed to resolve.
 
-We'll keep a separate set of books out of day-to-day development so we can measure progress on inputs we haven't tuned for.
+The [results](results-0.2.md) cover 84 pairs, the public regression suites and eight books we kept aside until the end. We'll keep adding pairs when people report gaps. A tiny example that shows what should pass and what should fail is especially helpful.
 
 ## 0.3 — Make the report easier to act on
 
