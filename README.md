@@ -7,6 +7,12 @@ Find broken links, markup errors and packaging problems in EPUB 2 and
 EPUB 3 books. Drop a book into the Mac app or your browser, run a batch
 in the terminal or validate an export inside your editor. All work offline.
 
+We set out to build a fully open-source EPUB checker that runs much faster
+and uses much less memory than [EPUBCheck](https://www.w3.org/publishing/epubcheck/).
+We chose the [MIT licence](LICENSE), a more permissive option than
+[epubveri’s AGPL](https://github.com/veripublica/epubveri/blob/main/LICENSING.md),
+so developers can ship EPUBLint in both open-source and proprietary apps.
+
 **Proudly used inside [Bookshift Studio](https://bookshiftstudio.com).**
 
 ## Check your first book
