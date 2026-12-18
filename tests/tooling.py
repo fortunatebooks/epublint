@@ -30,6 +30,19 @@ class ToolingTest(unittest.TestCase):
             c.write_bytes(a.read_bytes())
             self.assertEqual(list(additional_samples.unique([a, b, c])), [a, b])
 
+    def test_wrong_sample_revision_can_be_retried(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in ("daisy/content", "pipeline", "readium"):
+                (root / folder).mkdir(parents=True)
+            for _ in range(2):
+                result = subprocess.run([sys.executable, additional_samples.__file__, root / "daisy",
+                                         root / "pipeline", root / "readium", root / "output"],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("Check the three source revisions", result.stderr)
+                self.assertFalse((root / "output").exists())
+
     def test_verdict_and_diagnostics_are_distinct(self):
         oracle, times = compare.parse_oracle([
             "1\tERROR:RSC-005,ERROR:RSC-005\n", "2\tWARNING:RSC-017\n", "3\t\n"

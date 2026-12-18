@@ -2,6 +2,7 @@
 import argparse
 from hashlib import sha256
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pack import pack
 
@@ -42,14 +43,19 @@ def main():
         parser.error("Choose an output directory outside the three repositories")
     if out.exists():
         parser.error("Choose a new output directory")
-    out.mkdir(parents=True)
-    paths = list(inputs(args.daisy, args.pipeline, args.readium, out))
-    result = list(unique(paths))
-    if len(paths) != 58 or len(result) != 47:
-        parser.error(f"Expected 58 files and 47 distinct archives. Found {len(paths)} and {len(result)}. "
-                     "Check the three source revisions and use clean copies.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    # A wrong checkout or an interrupted pack should leave the output name reusable.
+    with TemporaryDirectory(dir=out.parent) as temp:
+        staging = Path(temp) / "books"
+        staging.mkdir()
+        paths = list(inputs(args.daisy, args.pipeline, args.readium, staging))
+        result = list(unique(paths))
+        if len(paths) != 58 or len(result) != 47:
+            parser.error(f"Expected 58 files and 47 distinct archives. Found {len(paths)} and {len(result)}. "
+                         "Check the three source revisions and use clean copies.")
+        staging.rename(out)
     for path in result:
-        print(path.resolve())
+        print((out / path.name if path.parent == staging else path).resolve())
 
 
 if __name__ == "__main__":
