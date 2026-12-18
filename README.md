@@ -41,6 +41,8 @@ covers those rules only. Keep
 final publication conformance. The two tools can disagree on both findings
 and severity.
 
+See the [development roadmap](docs/roadmap.md) for planned checks and release priorities.
+
 ## Measured results
 
 EPUBLint agreed with EPUBCheck 5.4.0 on **687 of 687** whole-publication
