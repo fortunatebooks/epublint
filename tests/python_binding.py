@@ -8,7 +8,7 @@ import tempfile
 from unittest.mock import patch
 import unittest
 
-from books import CHAPTER, NAV, book, changed, pack
+from books import CHAPTER, NAV, book, changed, encrypted, pack
 from loose import write
 
 library = Path(sys.argv.pop(1)).resolve() if len(sys.argv) > 1 else None
@@ -33,6 +33,11 @@ class PythonAPI(unittest.TestCase):
             path.write_bytes(archive)
             write(draft, data)
             first = validate(path, library=library)
+            self.assertIs(first.complete, True)
+            protected = session.validate_bytes(pack(encrypted()))
+            self.assertTrue(protected.valid)
+            self.assertIs(protected.complete, False)
+            self.assertIs(session.validate_bytes(b"PK").complete, False)
             self.assertTrue(first.valid)
             self.assertEqual(first.messages, [])
             self.assertEqual(first.report["checker"]["checkerVersion"], "EPUBLint " + session.version)

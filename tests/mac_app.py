@@ -5,7 +5,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from books import CHAPTER, NAV, book, changed, novel, pack, page
+from books import CHAPTER, NAV, book, changed, encrypted, novel, pack, page
 from a11y_samples import sample
 
 with TemporaryDirectory() as folder:
@@ -14,6 +14,7 @@ with TemporaryDirectory() as folder:
     (root / "A Small Book.epub").write_bytes(pack(book()))
     (root / "The Paper Lantern.epub").write_bytes(pack(changed(book(), NAV, "#start", "#strat")))
     (root / "Access.epub").write_bytes(pack(sample('<h1>One</h1><img src="../dot.png"/>')))
+    (root / "Encrypted.epub").write_bytes(pack(encrypted()))
     (root / "Damaged.epub").write_bytes(b"incomplete")
     (root / "A Small Book.txt").write_text("plain text")
     problems = '<a href="nowhere.xhtml">Go</a>' * 1100

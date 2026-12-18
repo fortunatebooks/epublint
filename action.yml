@@ -10,7 +10,9 @@ inputs:
     default: "false"
 outputs:
   status:
-    description: "0 for pass, 1 for book errors, 2 for tool failure"
+    description: "0 for no errors, 1 for book errors, 2 for tool failure"
+  complete:
+    description: "true if all selected checks finished, even when they found errors"
   errors:
     description: Number of fatal and error findings
   warnings:

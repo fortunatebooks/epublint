@@ -20,7 +20,7 @@ async function test(tmp) {
     const load = kind => fs.copyFileSync(path.join(process.argv[3], kind + ".epub"), path.join(work, job.INPUT_FILE));
     load("valid");
     assert.equal(await run(job, pin), 0);
-    assert.match(fs.readFileSync(job.GITHUB_OUTPUT, "utf8"), /status=0\nerrors=0\nwarnings=0\nreviews=0/);
+    assert.match(fs.readFileSync(job.GITHUB_OUTPUT, "utf8"), /status=0\nerrors=0\nwarnings=0\nreviews=0\ncomplete=true/);
     await assert.rejects(check(job, { ...pin, sha256: "0".repeat(64) }), /Checksum/);
     await assert.rejects(check({ ...job, INPUT_ACCESSIBILITY: "yes" }, pin), /true or false/);
     fs.writeFileSync(path.join(tmp, "private.epub"), "");
@@ -29,8 +29,12 @@ async function test(tmp) {
         fs.symlinkSync("../private.epub", path.join(work, "alias.epub"));
         await assert.rejects(check({ ...job, INPUT_FILE: "alias.epub" }, pin), /inside/);
     }
+    load("encrypted");
+    assert.equal(await run(job, pin), 0);
+    assert.match(fs.readFileSync(job.GITHUB_OUTPUT, "utf8"), /complete=false/);
     load("invalid");
     const bad = await check({ ...job, INPUT_ACCESSIBILITY: "true" }, pin);
+    assert.equal(bad.complete, true);
     assert.equal(bad.status, 1);
     assert.ok(bad.errors > 0);
     load("truncated");

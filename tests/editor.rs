@@ -13,6 +13,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = Options::default();
     session.collect_dependencies(true);
     let mut folder = session.directory(&root, options)?;
+    assert!(folder.complete());
     assert_eq!(folder.status(), 0);
     let canonical = std::fs::canonicalize(&root)?;
     let mut same = session.directory(canonical.to_str().ok_or("invalid path")?, options)?;
@@ -36,6 +37,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .collect::<Vec<_>>();
         session.resources(&entries, options)?
     };
+    assert!(report.complete());
     assert_eq!(report.status(), 0);
     assert_eq!(report.cache_hits(), 3);
     session.reset();

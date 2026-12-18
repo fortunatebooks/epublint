@@ -19,7 +19,17 @@ export interface Finding {
     suggestion?: string;
 }
 
+export type CheckState = "complete" | "partial" | "skipped" | "disabled" | "notApplicable";
+
 export interface Report {
+    schemaVersion: 1;
+    validation: {
+        status: 0 | 1 | 2;
+        complete: boolean;
+        checks: Record<"archive" | "container" | "package" | "documents" | "stylesheets" |
+            "media" | "references" | "accessibility", CheckState>;
+        excluded?: { remote: number; obfuscated: number };
+    };
     checker: {
         checkerName: string;
         checkerVersion: string;
@@ -38,7 +48,9 @@ export interface Report {
 
 export interface Result {
     status: 0 | 1 | 2;
+    /** No errors found. Check complete as well before displaying a pass. */
     valid: boolean;
+    complete: boolean;
     report: Report;
     cacheHits: number;
 }

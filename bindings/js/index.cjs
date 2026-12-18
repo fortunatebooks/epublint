@@ -51,7 +51,8 @@ function openSession(engine) {
             const status = engine._epublint_status(report);
             const json = engine._epublint_json(report);
             if (!json) throw new Error("Could not serialize the EPUBLint report.");
-            return { status, valid: status === 0, report: JSON.parse(engine.UTF8ToString(json)),
+            const data = JSON.parse(engine.UTF8ToString(json));
+            return { status, valid: status === 0, complete: data.validation.complete, report: data,
                 cacheHits: engine._epublint_cache_hits(report) };
         } finally {
             engine._epublint_report_free(report);

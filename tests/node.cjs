@@ -8,6 +8,13 @@ const fixture = name => fs.readFileSync(path.join(process.argv[3], name + ".epub
 async function run() {
     const archive = fixture("valid");
     const first = await validate(archive);
+    const schema = require(path.resolve(process.argv[2], "report-v1.schema.json"));
+    assert.equal(schema.properties.schemaVersion.const, first.report.schemaVersion);
+    assert.equal(first.complete, true);
+    const partial = await validate(fixture("encrypted"));
+    assert.equal(partial.valid, true);
+    assert.equal(partial.complete, false);
+    assert.equal(partial.report.validation.checks.documents, "partial");
     assert.equal(first.status, 0);
     assert.equal(first.report.checker.checkerVersion, "EPUBLint " + process.argv[4]);
     assert.deepEqual(first.report.messages, []);
@@ -28,6 +35,7 @@ async function run() {
     assert.ok(next.report.dependencies.paths.length > 0);
     assert.ok(next.report.checker.accessibility);
     const bad = checker.validate(fixture("invalid"), { excerpts: true });
+    assert.equal(bad.complete, true);
     assert.equal(bad.status, 1);
     assert.ok(bad.report.messages.some(item => item.ID === "RSC-005" && item.locations[0].excerpt));
     assert.equal(checker.validate(fixture("truncated")).valid, false);

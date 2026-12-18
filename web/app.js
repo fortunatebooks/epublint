@@ -136,6 +136,7 @@ function finding(items) {
 function present(file, result) {
     report = result;
     const { nFatal, nError, nWarning, nReview = 0, accessibility, messagesTruncated } = report.checker;
+    const { complete } = report.validation;
     const errors = nFatal + nError;
     const { nAccessibilityError = 0, nAccessibilityWarning = 0 } = report.checker;
     const auditOnly = nAccessibilityError && nAccessibilityError === nError;
@@ -144,10 +145,11 @@ function present(file, result) {
     id("warnings").textContent = nWarning;
     id("errors-label").textContent = errors === 1 ? "Error" : "Errors";
     id("warnings-label").textContent = nWarning === 1 ? "Warning" : "Warnings";
-    id("summary").className = "summary" + (errors ? " error" : nWarning ? " warn" : "");
-    id("outcome").textContent = nFatal ? "Check incomplete" : auditOnly ? "Accessibility errors" :
+    id("summary").className = "summary" + (errors ? " error" : !complete || nWarning ? " warn" : "");
+    id("outcome").textContent = !complete ? "Check incomplete" : auditOnly ? "Accessibility errors" :
         errors ? "Invalid" : nWarning ? "Valid with warnings" : "Valid";
     id("details").textContent = nFatal ? "A fatal error stopped the check. Fix it and try again." :
+        !complete ? "Some checks couldn’t finish. Review the findings and try again." :
         auditOnly ? "The EPUB checks found no errors. Review the accessibility findings below." :
         errors === 1 ? "Fix the error below, then check a new export." :
         errors ? "Fix the errors below, then check a new export." :

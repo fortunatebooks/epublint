@@ -195,34 +195,11 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
     _audit = audit;
     _handle = epublint_validate_file_ex(nullptr, url.fileSystemRepresentation,
                                         audit ? EPUBLINT_ACCESSIBILITY : 0);
-    NSUInteger fatal = 0, errors = 0, warnings = 0, review = 0, auditErrors = 0;
-    epublint_finding f{};
-    size_t size = epublint_count(_handle);
-    for (size_t i = 0; i < size && epublint_get(_handle, i, &f); ++i) {
-        if (!strcmp(f.severity, "FATAL"))
-            ++fatal;
-        else if (!strcmp(f.severity, "ERROR")) {
-            ++errors;
-            if (!strncmp(f.code, "A11Y-", 5)) ++auditErrors;
-        } else if (!strcmp(f.severity, "WARNING"))
-            ++warnings;
-        else
-            ++review;
-    }
-    // When a report might have been sampled, display the uncapped totals.
-    BOOL countsOK = YES;
-    if (size >= 1000) {
-        NSData* data = self.json;
-        NSDictionary* root = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
-        NSDictionary* counts = root[@"checker"];
-        countsOK = counts != nil;
-        _truncated = [counts[@"messagesTruncated"] boolValue];
-        fatal = [counts[@"nFatal"] unsignedIntegerValue];
-        errors = [counts[@"nError"] unsignedIntegerValue];
-        warnings = [counts[@"nWarning"] unsignedIntegerValue];
-        review = [counts[@"nReview"] unsignedIntegerValue];
-        auditErrors = [counts[@"nAccessibilityError"] unsignedIntegerValue];
-    }
+    epublint_totals totals{};
+    BOOL countsOK = epublint_get_totals(_handle, &totals, sizeof totals);
+    _truncated = totals.messages_truncated != 0;
+    NSUInteger fatal = totals.fatal, errors = totals.errors, warnings = totals.warnings;
+    NSUInteger review = totals.reviews, auditErrors = totals.accessibility_errors;
     int status = epublint_status(_handle);
     _tone = danger();
     _symbol = @"xmark.circle.fill";
@@ -231,7 +208,8 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
         _summary = @"Check that the file is readable, then try again.";
         return self;
     }
-    if (fatal) {
+    if (!epublint_complete(_handle)) {
+        if (!fatal && !errors) _tone = amber();
         _verdict = @"Check incomplete";
         _symbol = @"exclamationmark.triangle.fill";
     } else if (errors && errors == auditErrors) {
@@ -244,6 +222,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
         _verdict = warnings ? @"Valid with warnings" : @"Valid EPUB";
     }
     NSMutableArray<NSString*>* counts = [NSMutableArray array];
+    if (!epublint_complete(_handle) && !fatal) [counts addObject:@"Some checks couldn’t finish"];
     if (errors || fatal) [counts addObject:countText(errors + fatal, @"error")];
     if (warnings) [counts addObject:countText(warnings, @"warning")];
     if (review) [counts addObject:[NSString stringWithFormat:@"%lu for review", (unsigned long)review]];
@@ -264,7 +243,7 @@ void append(NSMutableAttributedString* out, NSString* text, NSFont* face, NSColo
 
 - (NSAttributedString*)findings {
     NSMutableAttributedString* out = [NSMutableAttributedString new];
-    if (_audit && epublint_status(_handle) != EPUBLINT_FAILURE) {
+    if (_audit && epublint_complete(_handle)) {
         NSString* lead =
             [_verdict isEqual:@"Accessibility errors"]
                 ? @"The EPUB checks passed. Review the accessibility findings below."

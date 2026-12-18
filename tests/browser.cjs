@@ -96,6 +96,14 @@ async function exercise() {
         const mimeType = "application/epub+zip";
         const valid = execFileSync(process.env.PYTHON || "python3",
             ["-c", "import books,sys; sys.stdout.buffer.write(books.pack(books.book()))"], { cwd: __dirname });
+        const encrypted = execFileSync(process.env.PYTHON || "python3",
+            ["-c", "import books,sys; sys.stdout.buffer.write(books.pack(books.encrypted()))"], { cwd: __dirname });
+        await page.setInputFiles("#file", { name: "encrypted.epub", mimeType, buffer: encrypted });
+        await compare(encrypted, "encrypted.epub");
+        assert.equal(await page.textContent("#outcome"), "Check incomplete");
+        assert.equal(await page.textContent("#errors"), "0");
+        assert.match(await page.textContent("#details"), /couldn’t finish/);
+        await page.click("#reset");
         const repeated = execFileSync(process.env.PYTHON || "python3", ["-c", [
             "from books import *",
             "import sys",
@@ -154,7 +162,7 @@ async function exercise() {
         });
         assert.ok(await page.isVisible("#start"));
         assert.deepEqual(bad, []);
-        console.log(engine, "offline browser passed. 5 matching reports, no network requests or page errors.");
+        console.log(engine, "offline browser passed. 6 matching reports, no network requests or page errors.");
     } finally {
         await browser.close();
         fs.rmSync(temp, { recursive: true, force: true });

@@ -16,14 +16,19 @@ jobs:
           from pathlib import Path
           import sys
           sys.path.insert(0, "tests")
-          from books import book, changed, NAV, pack
+          from books import book, changed, encrypted, NAV, pack
           Path("Good Book.epub").write_bytes(pack(book()))
+          Path("encrypted.epub").write_bytes(pack(encrypted()))
           Path("broken.epub").write_bytes(pack(changed(book(), NAV, "#start", "#wrong")))
           PY
       - uses: ./
         id: good
         with:
           file: Good Book.epub
+      - uses: ./
+        id: protected
+        with:
+          file: encrypted.epub
       - uses: ./
         id: broken
         continue-on-error: true
@@ -32,8 +37,13 @@ jobs:
       - name: Check verdicts and findings
         if: always()
         env:
+          FIRST: ${{ steps.good.outputs.complete }}
+          PROTECTED: ${{ steps.protected.outputs.complete }}
+          LAST: ${{ steps.broken.outputs.complete }}
           GOOD: ${{ steps.good.outputs.status }}
           BAD: ${{ steps.broken.outputs.status }}
           BROKEN: ${{ steps.broken.outcome }}
           ERRORS: ${{ steps.broken.outputs.errors }}
-        run: test "$GOOD/$BAD/$BROKEN/$ERRORS" = "0/1/failure/1"
+        run: |
+          test "$GOOD/$BAD/$BROKEN/$ERRORS" = "0/1/failure/1"
+          test "$FIRST/$PROTECTED/$LAST" = "true/false/true"

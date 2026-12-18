@@ -9,10 +9,11 @@ python3 - <<'PY'
 import sys
 from pathlib import Path
 sys.path.insert(0, "tests")
-from books import book, changed, pack, CHAPTER
+from books import book, changed, encrypted, pack, CHAPTER
 dest = Path("build-web")
 (dest / "valid.epub").write_bytes(pack(book()))
 (dest / "invalid.epub").write_bytes(pack(changed(book(), CHAPTER, '<p id=', '<p colspan="3" id=')))
+(dest / "encrypted.epub").write_bytes(pack(encrypted()))
 (dest / "truncated.epub").write_bytes(b'PK')
 PY
 node tests/web.cjs build-web/epublint-engine.js build-web

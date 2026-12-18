@@ -42,6 +42,7 @@ unsafe extern "C" {
         flags: u32,
     ) -> *mut c_void;
     fn epublint_cache_hits(report: *const c_void) -> u32;
+    fn epublint_complete(report: *const c_void) -> c_int;
     fn epublint_status(report: *const c_void) -> c_int;
     fn epublint_json(report: *mut c_void) -> *const c_char;
     fn epublint_report_free(report: *mut c_void);
@@ -164,6 +165,11 @@ impl Report {
     /// 0 for no errors, 1 for validation errors, 2 for a tool or I/O error.
     pub fn status(&self) -> i32 {
         unsafe { epublint_status(self.0.as_ptr()) }
+    }
+
+    /// Whether all selected checks finished, even if they found errors. Requires EPUBLint 0.9 or later.
+    pub fn complete(&self) -> bool {
+        unsafe { epublint_complete(self.0.as_ptr()) != 0 }
     }
 
     pub fn json(&mut self) -> Result<&str, &'static str> {

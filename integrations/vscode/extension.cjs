@@ -74,8 +74,8 @@ function activate(context) {
             }, (_, token) => check(uri.fsPath, accessibility, token));
             if (!result || disposed) return;
             if (result.error) return vscode.window.showErrorMessage(result.error);
-            const { report: { checker, messages }, status } = result;
-            const headline = status === 2 ? "Could not check this EPUB" : checker.nFatal ? "Check incomplete" :
+            const { report: { checker, messages, validation }, status } = result;
+            const headline = status === 2 ? "Could not check this EPUB" : !validation.complete ? "Check incomplete" :
                 status === 1 ? (accessibility && checker.nError === checker.nAccessibilityError ?
                     "Accessibility errors" : "Invalid EPUB") : checker.nWarning ? "Valid with warnings" : "Valid EPUB";
             const summary = headline + " · " + (checker.nError + checker.nFatal) + " errors · " +
@@ -85,7 +85,7 @@ function activate(context) {
             if (messages.length) output.appendLine("\n" + messages.map(format).join("\n\n"));
             output.show(true);
             if (status) void vscode.window.showErrorMessage(summary);
-            else if (checker.nWarning) void vscode.window.showWarningMessage(summary);
+            else if (!validation.complete || checker.nWarning) void vscode.window.showWarningMessage(summary);
             else void vscode.window.showInformationMessage(summary);
         } catch {
             void vscode.window.showErrorMessage("EPUBLint stopped. Try the native validator.");

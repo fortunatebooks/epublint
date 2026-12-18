@@ -208,6 +208,11 @@ int main(int argc, char** argv) {
         REQUIRE([page.verdict isEqual:@"Accessibility errors"]);
         REQUIRE([page.reportText containsString:@"A11Y-001"]);
         snapshot(page, @"audit");
+        audit.state = NSControlStateValueOff;
+        REQUIRE([page openURLs:@[ [folder URLByAppendingPathComponent:@"Encrypted.epub"] ]]);
+        waitForResult(page);
+        REQUIRE([page.verdict isEqual:@"Check incomplete"]);
+        REQUIRE([page.reportText containsString:@"RSC-004"]);
         REQUIRE([page openURLs:@[ [folder URLByAppendingPathComponent:@"Damaged.epub"] ]]);
         waitForResult(page);
         REQUIRE([page.verdict isEqual:@"Check incomplete"]);

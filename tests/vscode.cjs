@@ -5,7 +5,7 @@ const Module = require("node:module");
 const path = require("node:path");
 const folder = path.resolve(process.argv[2]);
 const commands = new Map();
-let lines = [], error = "", info = "", onCancel, preCancelled = false;
+let lines = [], error = "", info = "", warning = "", onCancel, preCancelled = false;
 const host = {
     window: {
         createOutputChannel: () => ({
@@ -18,7 +18,7 @@ const host = {
             onCancellationRequested: fn => { onCancel = fn; return { dispose() {} }; },
         }),
         showErrorMessage: s => { error = s; },
-        showWarningMessage() {},
+        showWarningMessage: s => { warning = s; },
         showInformationMessage(s) { info = s; },
     },
     commands: { registerCommand: (id, fn) => commands.set(id, fn) },
@@ -41,6 +41,9 @@ async function run() {
     await check(file("invalid"));
     assert.match(error, /Invalid EPUB/);
     assert.match(lines[1], /RSC-005/);
+    await check(file("encrypted"));
+    assert.match(warning, /Check incomplete/);
+    assert.match(lines[1], /RSC-004/);
     await check(file("truncated"));
     assert.match(error, /incomplete/);
     await check(file("missing"));

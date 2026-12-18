@@ -65,6 +65,7 @@ Description-Content-Type: text/markdown
 """
     files = {
         "epublint/__init__.py": (ROOT / "bindings/python/epublint/__init__.py").read_bytes(),
+        "epublint/report-v1.schema.json": (ROOT / "schema/report-v1.schema.json").read_bytes(),
         "epublint/" + name: library.read_bytes(),
         dist + "/METADATA": metadata.encode(),
         dist + "/WHEEL": f"Wheel-Version: 1.0\nGenerator: epublint\nRoot-Is-Purelib: false\nTag: {tag}\n".encode(),
@@ -94,6 +95,8 @@ def test_wheel(package):
         subprocess.run([sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check",
                         "install", "--no-index", "--no-deps", "--target", target, package.resolve()],
                        check=True, cwd=target)
+        if (target / "epublint/report-v1.schema.json").read_bytes() != (ROOT / "schema/report-v1.schema.json").read_bytes():
+            raise SystemExit("Installed schema differs from the source distribution")
         # Isolated Python, no inherited PYTHONPATH or previously installed epublint.
         script = ROOT / "tests/python_binding.py"
         subprocess.run([sys.executable, "-I", "-c",
@@ -118,6 +121,7 @@ def deb(output, dest, platform, version):
             folder.mkdir(parents=True)
         shutil.copy(exe, binary)
         binary.chmod(0o755)
+        shutil.copy(ROOT / "schema/report-v1.schema.json", docs)
         (docs / "copyright").write_bytes((ROOT / "LICENSE").read_bytes() + b"\n"
                                          + (ROOT / "THIRD_PARTY.md").read_bytes())
         (control / "control").write_text(f"""Package: epublint

@@ -11,6 +11,7 @@ const { validate } = require("epublint");
 async function check(path) {
     const result = await validate(await readFile(path), { accessibility: true });
     console.log(result.report.messages);
+    if (!result.complete) console.warn("Check incomplete");
     process.exitCode = result.status;
 }
 check("book.epub");
@@ -24,6 +25,8 @@ call `checker.reset()`. Release the session with `checker.close()` in a
 
 All options default to false. `accessibility` adds accessibility checks,
 `dependencies` returns local links and `excerpts` can include text from
-your book in the report. Status 0 means the checks passed, 1 means there
-were errors and 2 indicates a tool failure. Fatal findings mean the book
-could only be checked in part. Setup or memory failures may throw.
+your book in the report. Status 0 means no errors were found, 1 means there
+were errors and 2 indicates a tool failure. Check both `result.valid`
+(status 0) and `result.complete` before displaying a pass. An encrypted
+chapter can produce just a warning. The package includes the report schema
+at `epublint/report-v1.schema.json`. Setup or memory failures may throw.

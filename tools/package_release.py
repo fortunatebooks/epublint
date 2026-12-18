@@ -69,7 +69,8 @@ def assemble(stage, dest, platform):
         copy(stage / name, sdk / name)
     for name in ("examples/validate.c", "examples/validate.cpp", "examples/validate.rs",
                  "bindings/rust/epublint.rs", "bindings/python/epublint/__init__.py",
-                 "bindings/python/README.md", "docs/embedding.md"):
+                 "bindings/python/README.md", "docs/embedding.md", "schema/report-v1.schema.json",
+                 "docs/report.md", "docs/validation.md", "docs/accessibility.md"):
         copy(ROOT / name, sdk / name)
     if windows:
         library = sdk / "bin/epublint.dll"

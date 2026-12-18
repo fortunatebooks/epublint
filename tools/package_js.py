@@ -104,6 +104,7 @@ def main():
     version = re.search(r"project\(epublint VERSION ([0-9.]+) ", (ROOT / "CMakeLists.txt").read_text())[1]
     portable = args.build / "portable"
     files = {"index.cjs": (JS / "index.cjs").read_bytes(),
+             "report-v1.schema.json": (ROOT / "schema/report-v1.schema.json").read_bytes(),
              "engine.cjs": (portable / "epublint-engine.js").read_bytes(),
              "LICENSE": (ROOT / "LICENSE").read_bytes(),
              "NOTICES.txt": (portable / "NOTICES.txt").read_bytes()}

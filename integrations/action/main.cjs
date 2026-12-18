@@ -55,7 +55,8 @@ async function check(env, pin) {
         const result = await validate(readBook(file, MAX_BYTES), { accessibility: accessibility === "true" });
         const c = result.report.checker;
         if (c.checkerVersion !== "EPUBLint " + pin.version) throw new ActionError("Version mismatch.");
-        return { status: result.status, errors: c.nFatal + c.nError, warnings: c.nWarning, reviews: c.nReview || 0 };
+        return { status: result.status, errors: c.nFatal + c.nError, warnings: c.nWarning,
+            reviews: c.nReview || 0, complete: result.complete };
     } finally {
         fs.rmSync(dir, { recursive: true, force: true });
     }
@@ -69,12 +70,13 @@ async function run(env, pin) {
         const message = error instanceof ActionError ? error.message :
             "Could not check the file. Check file permissions, the 256 MiB limit and tar availability.";
         console.error("::error::EPUBLint. " + message);
-        result = { status: 2 };
+        result = { status: 2, complete: false };
     }
     // Never write a manuscript string, filename or exception into workflow commands.
     for (const [key, value] of Object.entries(result))
         fs.appendFileSync(env.GITHUB_OUTPUT, key + "=" + value + "\n");
     if (result.errors !== undefined) {
+        if (!result.complete) console.log("::warning::EPUBLint could not finish every selected check.");
         const level = result.status ? "::error::" : "";
         console.log(level + "EPUBLint found " + result.errors + " errors, " + result.warnings +
             " warnings and " + result.reviews + " questions for review.");

@@ -12,7 +12,7 @@ __all__ = ["Result", "Validator", "validate"]
 
 @dataclass(frozen=True)
 class Result:
-    """Status 0 passed, 1 has errors, 2 could not run. The report is ordinary JSON data."""
+    """Status 0 has no errors, 1 has errors, 2 could not run. The report is ordinary JSON data."""
 
     status: int
     report: dict
@@ -21,7 +21,13 @@ class Result:
     __hash__ = None  # report is mutable JSON data
 
     @property
+    def complete(self):
+        """Whether the selected checks finished, or None with a pre-0.9 library."""
+        return self.report.get("validation", {}).get("complete")
+
+    @property
     def valid(self):
+        """No errors found. Check complete as well before displaying a pass."""
         return self.status == 0
 
     @property
