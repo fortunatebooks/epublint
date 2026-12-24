@@ -2,6 +2,7 @@
 
 [![Build and test](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml/badge.svg)](https://github.com/fortunatebooks/epublint/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+Faster more efficient EPUB validation.
 
 Find broken links, markup errors and packaging problems in EPUB 2 and
 EPUB 3 books. Drop a book into the Mac app or your browser, run a batch
